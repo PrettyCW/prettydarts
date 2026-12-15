@@ -236,8 +236,8 @@ def create_app(db_path=None, base_path=None, secure=None):
                  password: str = Form(...), csrf: str = Form(...)):
         csrf_check(request, csrf)
         username, display_name = username.strip().lower(), display_name.strip()
-        if not re.fullmatch(r"[a-z0-9_]{3,32}", username) or not 1 <= len(display_name) <= 50 or not 12 <= len(password) <= 128:
-            raise HTTPException(422, "Username: 3–32 letters/numbers/underscores; password: 12–128 characters; display name required")
+        if not re.fullmatch(r"[a-z0-9_]{3,32}", username) or not 1 <= len(display_name) <= 50 or not 1 <= len(password) <= 128:
+            raise HTTPException(422, "Username: 3–32 letters/numbers/underscores; password: 1–128 characters; display name required")
         throttle(request, username, "register")
         encoded = password_hash(password)
         try:
