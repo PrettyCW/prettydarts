@@ -17,7 +17,38 @@ function tiles(values){return '<div class="stat-grid">'+values.map(([label,v,not
 function table(headers,rows){return '<div class="table-scroll"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'}
 function panel(name,html){return '<section class="panel setup"><h2>'+esc(name)+'</h2>'+html+'</section>'}
 function graph(trend){if(!trend.some(t=>t.average!==null||t.rolling!==null))return '<p class="muted">No scored records yet.</p>';const w=680,h=200,values=trend.flatMap(t=>[t.average,t.rolling]).filter(x=>x!==null),max=Math.max(1,...values)*1.08;const x=i=>30+i*(w-50)/Math.max(1,trend.length-1),y=v=>h-22-v*(h-40)/max;let g='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Individual and rolling three-dart averages" class="trend-chart">';for(let i=0;i<=4;i++){const yy=y(max*i/4);g+='<line x1="30" x2="'+(w-20)+'" y1="'+yy+'" y2="'+yy+'" stroke="#312b36"/><text x="0" y="'+(yy+4)+'" fill="#bdb6c3" font-size="10">'+Math.round(max*i/4)+'</text>'}for(const [field,color] of [["average","#8e8795"],["rolling","#f3b4c6"]]){let prev=null;trend.forEach((t,i)=>{if(t[field]===null){prev=null;return}const p=[x(i),y(t[field])];if(prev)g+='<line x1="'+prev[0]+'" y1="'+prev[1]+'" x2="'+p[0]+'" y2="'+p[1]+'" stroke="'+color+'" stroke-width="2"/>';g+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="2.5" fill="'+color+'"/>';prev=p})}return g+'</svg><p class="muted">Silver: individual average · Pink: rolling average</p>'}
-function render(d){if(selection.graphOnly){out.innerHTML=panel("Performance trend",graph(d.trend)+'<p class="muted">Showing '+d.trend.length+' of '+d.trend_total+' records in this selection.</p>');return}const c=d.current,p=d.previous,l=d.lifetime,s=d.summary_only,sl=d.summary_lifetime;
+
+let chartGroup="averages";
+const groups=[["averages","Averages"],["scoring","Scoring"],["finishing","Finishing"]];
+function renderGraphs(d){
+ const c=d.current,unit=d.unit==="leg"?"legs":"matches";
+ const points=d.charts||[];
+ const choice=groups.map(([id,l])=>'<button type="button" data-chart-group="'+id+'" aria-pressed="'+(chartGroup===id)+'" class="'+(chartGroup===id?"selected":"")+'">'+l+'</button>').join("");
+ let h='<p class="muted">X01 · '+esc(d.filters.start)+' · '+esc(d.filters.in_rule)+' in / '+esc(d.filters.out_rule)+' out · '+esc(dartLabel(d.filters.dart_type)==="Unspecified"&&d.filters.dart_type==="all"?"All darts":dartLabel(d.filters.dart_type))+'</p><div class="quick-choices" role="group" aria-label="Chart category">'+choice+'</div><p class="muted">Showing '+points.length+' of '+d.trend_total+' selected '+unit+'. All rolling and career lines include earlier eligible records; recent windows use available history until full. Hover, tap, or use the slider to inspect.</p>';
+ const tasks=[];
+ const graphPanel=(title,series,opts={})=>{const id="graph-"+tasks.length;tasks.push({id,title,series,opts});return panel(title,'<div id="'+id+'" class="analytics-chart"></div>')};
+ if(chartGroup==="averages"){
+   h+=tiles([["Selected average",c.average,c.known_darts+" known darts"],["Career average",d.lifetime.average,d.lifetime.known_darts+" known darts"],["First 9",c.prefix["9"].average,c.prefix["9"].legs+" eligible legs"]]);
+   h+=graphPanel("Three-dart average",[["average","Individual"],["rolling10","Last 10"],["rolling20","Last 20"],["rolling50","Last 50"],["career","Career"]],{coverage:[["known_darts","Known darts in selected rolling window"]]});
+   h+=graphPanel("Early and scoring-phase averages · rolling "+d.window,[["first9","First 9"],["scoring","Scoring phase"]],{coverage:[["first9_legs","First-nine eligible legs"],["scoring_darts","Scoring-phase known darts"]]});
+ }else if(chartGroup==="scoring"){
+   h+=panel("Scoring distribution",'<p class="muted">Credited points per visit in the selected period; busts count as zero.</p><div id="distribution-chart"></div>');
+   h+=graphPanel("Scoring frequency · rolling "+d.window,[["rate100","100+"],["rate140","140+"],["rate180","180"]],{suffix:"%",ceiling:100,coverage:[["visits","Recorded visits"]]});
+   h+=graphPanel("Bust rate · rolling "+d.window,[["bust_rate","Bust rate"]],{suffix:"%",ceiling:100,coverage:[["visits","Recorded visits"]]});
+   h+=graphPanel("Scoring consistency · rolling "+d.window,[["consistency","Visit standard deviation"]],{coverage:[["full_visits","Three-dart visits"]]})+'<p class="muted">Lower standard deviation means more consistent credited scores, not necessarily higher scores.</p>';
+ }else{
+   h+=graphPanel("Checkout success · rolling "+d.window,[["checkout_pct","Declared attempts"],["checkout_visit_pct","Eligible visits"]],{suffix:"%",ceiling:100,coverage:[["checkout_attempts","Declared attempts"],["checkout_eligible_visits","Eligible visits"]]});
+   h+='<p class="muted">Declared attempts and legal starting-visit opportunities have different denominators. Missing attempts remain unknown.</p>';
+   h+=graphPanel("Darts per winning leg · rolling "+d.window,[["darts_per_win","Darts per win"]],{coverage:[["winning_legs","Wins with known dart counts"]]});
+   h+=panel("Checkout length",'<div id="finish-chart"></div><p class="muted">Known dart counts only. Other checkouts are excluded from these bars.</p>');
+ }
+ out.innerHTML=h;
+ for(const task of tasks)window.PrettyCharts.line(out.querySelector("#"+task.id),points,task.series,{title:task.title,timezone:d.filters.timezone,unit:d.unit,...task.opts});
+ const dist=out.querySelector("#distribution-chart");if(dist)window.PrettyCharts.bars(dist,c.distribution);
+ const finish=out.querySelector("#finish-chart");if(finish)window.PrettyCharts.bars(finish,Object.entries(c.finish_counts).map(([n,count])=>({label:n+" dart"+(n==="1"?"":"s"),count})),{label:"Known checkouts"});
+ out.querySelectorAll("[data-chart-group]").forEach(b=>b.addEventListener("click",()=>{chartGroup=b.dataset.chartGroup;renderGraphs(d);out.querySelector('[data-chart-group="'+chartGroup+'"]').focus()}));
+}
+function render(d){if(selection.graphOnly){renderGraphs(d);return}const c=d.current,p=d.previous,l=d.lifetime,s=d.summary_only,sl=d.summary_lifetime;
 let h='<p class="muted">Completed detailed '+esc(d.unit==="match"?"matches":"legs in completed matches")+' · '+esc(d.filters.timezone)+' · '+esc(d.filters.dart_type==="all"?"All darts":dartLabel(d.filters.dart_type))+' · owner scores only · unknown values shown as —</p>';
 h+=tiles([["3-dart average",c.average,c.known_darts+" known darts"],["First 9",c.prefix["9"].average,c.prefix["9"].legs+" eligible legs"],["Checkout %",fmt(c.checkout_pct,"%"),c.checkout_attempts+" declared attempts"],["Average change",d.average_change,"vs preceding non-overlapping window"],["Points per dart",c.ppd,"Known-count visits only"],["Recorded legs",c.legs,c.visits+" visits"],["Highest checkout",c.highest_checkout,c.checkout_count+" finishes"],["Darts per winning leg",c.darts_per_win,c.winning_legs+" complete-count wins"]]);
 h+=panel("Performance trend",graph(d.trend)+'<p class="muted">Showing '+d.trend.length+' of '+d.trend_total+' records in this selection.</p>');
@@ -29,7 +60,7 @@ h+=panel("Competitive results",'<p class="muted">Solo games excluded. Match/set 
 h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"],Object.entries(d.records).map(([k,r])=>[k.replaceAll("_"," "),fmt(r.value),"#"+r.match_id,r.source+" · "+new Intl.DateTimeFormat(undefined,{timeZone:d.filters.timezone,dateStyle:"medium"}).format(new Date(r.played_at*1000))]))+'<p class="muted">Best match average requires at least three completed legs and complete dart counts.</p>');
 h+=panel("Summary-only records",'<p class="muted">Separate from detailed metrics. Rolling summary windows are independent; no inferred visits, legs or dart segments.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
 out.innerHTML=h}
-async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
+async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));if(selection.graphOnly)q.set("charts","true");const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
 byId("stats-filter").addEventListener("submit",e=>{e.preventDefault();filters=Object.fromEntries(new FormData(e.target));load()});
 load();
 };
