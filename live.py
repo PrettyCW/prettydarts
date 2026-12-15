@@ -82,7 +82,7 @@ def install(site,db,require,csrf_check):
         csrf_check(request,request.headers.get("x-csrf-token",""),a)
         return a
 
-    def snapshot(c,row):
+    def snapshot(c,row,compact=False):
         if not row["game_mode"].isdigit():raise HTTPException(404,"X01 match not found")
         if not row["state_json"]:return {"id":row["id"],"status":row["status"]}
         if row["source"]=="manual_summary":raise HTTPException(409,"Summary is available in History")
@@ -105,6 +105,8 @@ def install(site,db,require,csrf_check):
         for v in c.execute("""SELECT id,player,leg,result_json FROM
               (SELECT id,player,leg,result_json FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id DESC LIMIT 12) ORDER BY id""",(row["id"],)):
             recent.append(dict(id=v["id"],player=v["player"],leg=v["leg"],**json.loads(v["result_json"])["visit"]))
+        if compact:
+            recent=[{k:v[k] for k in ("id","player","leg","darts","dart_count","credited","bust","after")} for v in recent]
         for t in totals:
             t["average"]=round(3*t["points"]/t["darts"],2) if t["darts"] else None
             t["leg_average"]=round(3*t["leg_points"]/t["leg_darts"],2) if t["leg_darts"] else None
@@ -137,16 +139,16 @@ def install(site,db,require,csrf_check):
             row=c.execute("SELECT * FROM matches WHERE owner_id=? AND create_key=?",(a["id"],body.key)).fetchone()
             if row:
                 if row["create_hash"]!=h:raise HTTPException(409,"Creation key reused")
-                return snapshot(c,row)
+                return snapshot(c,row,request.headers.get('x-prettydarts-compact')=='1')
             now=int(time.time())
             mid=c.execute("""INSERT INTO matches(owner_id,game_mode,created_at,state_json,names_json,status,updated_at,create_key,create_hash)
                 VALUES(?,?,?,?,?,'active',?,?,?)""",(a["id"],str(body.start),now,encode(asdict(start_match(rules))),encode(names),now,body.key,h)).lastrowid
-            return snapshot(c,own(c,a["id"],mid))
+            return snapshot(c,own(c,a["id"],mid),request.headers.get("x-prettydarts-compact")=="1")
 
     @site.get("/api/matches/{mid}")
     def get(request:Request,mid:int):
         a=require(request)
-        with db() as c:return snapshot(c,own(c,a["id"],mid))
+        with db() as c:return snapshot(c,own(c,a["id"],mid),request.headers.get("x-prettydarts-compact")=="1")
 
     def mutate(request,mid,body,kind):
         a=check(request)
@@ -157,7 +159,7 @@ def install(site,db,require,csrf_check):
             prior=c.execute("SELECT * FROM match_actions WHERE match_id=? AND action_key=?",(mid,body.key)).fetchone()
             if prior:
                 if prior["request_hash"]!=h:raise HTTPException(409,"Action key reused")
-                response=snapshot(c,row)
+                response=snapshot(c,row,request.headers.get('x-prettydarts-compact')=='1')
                 if prior["draft_json"] and prior["revision"]==row["revision"]:response["reopened"]=json.loads(prior["draft_json"])
                 return response
             if row["revision"]!=body.revision:raise HTTPException(409,"Match changed; reload")
@@ -196,7 +198,7 @@ def install(site,db,require,csrf_check):
             else:status="abandoned"
             c.execute("UPDATE matches SET state_json=?,revision=?,status=?,updated_at=? WHERE id=?",(encode(asdict(state)),rev,status,now,mid))
             c.execute("INSERT INTO match_actions VALUES(?,?,?,?,?)",(mid,body.key,h,rev,encode(draft) if draft else None))
-            response=snapshot(c,own(c,a["id"],mid))
+            response=snapshot(c,own(c,a["id"],mid),request.headers.get("x-prettydarts-compact")=="1")
             if draft is not None:response["reopened"]=draft
             return response
 
