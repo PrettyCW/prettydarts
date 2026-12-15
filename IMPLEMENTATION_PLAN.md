@@ -7,7 +7,7 @@ KISS. Preserve raw score granularity and rule versions. Never invent dart observ
 
 | Honk | Milestone | Acceptance criteria | Status |
 |---|---|---|---|
-| 1 | Foundation | Repo, app skeleton, SQLite migrations, accounts, session security, navigation, health endpoint; auth and ownership tests | Implemented; validation pending |
+| 1 | Foundation | Repo, app skeleton, SQLite migrations, accounts, session security, navigation, health endpoint; auth and ownership tests | Implemented; 7/7 automated tests passed; mounted-volume QA pending |
 | 2 | X01 engine | Pure deterministic rules, legal score enumeration, straight/double in and out, master out, busts, sets/legs, score validation; comprehensive unit tests | Planned |
 | 3 | Live scoring | Mobile dual-mode input, multiplier preference, three dart slots, keypad, checkout prompts, undo, save/resume, local players and keyboard controls; integration tests | Planned |
 | 4 | History and corrections | Paginated history, manual summaries, detailed review, audited corrections, revision/idempotency, CSV/JSON export | Planned |
@@ -34,4 +34,4 @@ Create the new project only after repo access/visibility is established. Impleme
 Canonical public URL: `https://prettyuwu.com/prettydarts`. Honk 1 must support a configurable application base path; QA must verify prefixed navigation, static assets, API URLs, auth redirects and cookie isolation before any explicitly approved production routing change. Do not modify unrelated PrettyUWU applications.
 
 ## Honk 1 implementation
-Foundation code and seven regression tests committed. Tests must be executed and verified before closing Honk 1. Play/practice/history/stats are placeholders only; no production routing changed.
+Foundation code and seven regression tests committed at aadc47b65945282fb69717c6d0d5a6d6685d43a0. Railway build deployment 4e001e3b-d3d9-4e21-bf0c-ef91cb029f9b reported 7 passed, 1 deprecation warning in 1.78s; deployment SUCCESS and application startup complete. QA project c965038f-ee7f-414c-b02a-a4eb94a006f1, environment a5584d3f-bc73-4d03-8053-1183e9424d64, service c18626e2-cd2e-44c6-8c6e-f0795b8b8755. A disposable 500 MB /data volume was provisioned; mounted-volume redeployment 88f83740-b8fb-43f6-9c0b-bcd14bd4015a was still building at last check. Confirm mounted deployment and live health before marking QA closed. No public domain configured or production routing changed. Play/practice/history/stats are placeholders only. Next: Honk 2, X01 rules engine, after confirming remaining foundation QA.
