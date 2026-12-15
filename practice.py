@@ -75,6 +75,11 @@ class Throw(Action):
     segment:str|None=None
     total:int|None=None
 
+class Batch(Action):
+    darts:list[str]=Field(min_length=1,max_length=3)
+
+BATCHABLE=frozenset(("P01","P02","P03","P04","P05","P06","P09","P10","P11","P19","P20","P21","P22","P23","P24","CUSTOM"))
+
 def configuration(body):
     p=body.drill
     if p not in CATALOG:raise RuleError("Unknown or deferred drill")
@@ -285,11 +290,13 @@ def install(site,db,require,csrf_check):
                     metrics=metrics(p,c,s),record_value=value,record_direction=direction,record_label=label)
     def snapshot(c,row,full=False):
         m=meta(row);p=m["drill"];conf=m["config"];s=json.loads(row["state_json"])
-        m["state"]=s;m["target"]=target(p,conf,m["seed"],s);m["limit"]=limit(p,conf)
+        m["state"]={k:v for k,v in s.items() if k not in ("rolling_buffer","rolling_n","rolling_sum","rolling_sq")};m["target"]=target(p,conf,m["seed"],s);m["limit"]=limit(p,conf)
+        size=min(3-s["visit_darts"],m["limit"]-s["throws"]) if p in BATCHABLE and not s["done"] and row["status"]=="active" else 0
+        m["batch_targets"]=[target(p,conf,m["seed"],dict(s,throws=s["throws"]+i)) for i in range(size)]
         m["aggregate_count"]=aggregate_count(p,conf,s)
         m["checkout_routes"]=checkout_routes(Rules(s["start"]),LegState(s["left"],True),limit=3,max_darts=3-len(s["pending"])) if "left" in s and not s["done"] else []
         query="SELECT * FROM practice_events WHERE attempt_id=? AND undone_at IS NULL ORDER BY id"
-        if not full:query="SELECT * FROM ("+query+" DESC LIMIT 12) ORDER BY id"
+        if not full:query="SELECT * FROM ("+query+" DESC LIMIT 3) ORDER BY id"
         m["events"]=[dict(id=e["id"],created_at=e["created_at"],**json.loads(e["observation_json"])) for e in c.execute(query,(row["id"],))]
         return m
 
@@ -363,6 +370,17 @@ def install(site,db,require,csrf_check):
                           (aid,rev,encode(s),encode(obs),now))
                 s=next_s
                 if s["done"]:status="completed"
+            elif kind=="batch":
+                if p not in BATCHABLE or len(body.darts)>min(3-s["visit_darts"],limit(p,conf)-s["throws"]):
+                    raise HTTPException(422,"Batch exceeds the remaining visit or drill")
+                for i,d in enumerate(body.darts):
+                    try:next_s,obs=apply(p,conf,row["seed"],s,"dart",d)
+                    except RuleError as e:raise HTTPException(422,str(e))
+                    c.execute("INSERT INTO practice_events(attempt_id,revision,before_json,observation_json,created_at) VALUES(?,?,?,?,?)",
+                              (aid,rev+i,encode(s),encode(obs),now))
+                    s=next_s
+                rev+=len(body.darts)-1
+                if s["done"]:status="completed"
             elif kind=="undo":
                 last=c.execute("SELECT * FROM practice_events WHERE attempt_id=? AND undone_at IS NULL ORDER BY id DESC LIMIT 1",(aid,)).fetchone()
                 if not last:raise HTTPException(409,"No throw to undo")
@@ -376,6 +394,8 @@ def install(site,db,require,csrf_check):
 
     @site.post("/api/practice/attempts/{aid}/throw")
     def throw(request:Request,aid:int,body:Throw):return mutate(request,aid,body,"throw")
+    @site.post("/api/practice/attempts/{aid}/batch")
+    def batch(request:Request,aid:int,body:Batch):return mutate(request,aid,body,"batch")
     @site.post("/api/practice/attempts/{aid}/undo")
     def undo(request:Request,aid:int,body:Action):return mutate(request,aid,body,"undo")
     @site.post("/api/practice/attempts/{aid}/abandon")
