@@ -336,7 +336,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<div id="stats-hub" data-base="{url("")}" data-account="{a["id"]}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"><p>Loading statistics…</p></div><script src="{url("/static/history.js")}" defer></script><script src="{url("/static/stats.js")}" defer></script><script src="{url("/static/hub.js")}" defer></script>'
+        body=f'<div id="stats-hub" data-base="{url("")}" data-account="{a["id"]}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"><p>Loading statistics…</p></div><script src="{url("/static/history.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/stats.js")}" defer></script><script src="{url("/static/hub.js")}" defer></script>'
         return page("Stats",body,a)
 
     @site.get("/practice")
