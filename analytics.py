@@ -7,7 +7,7 @@ import statistics
 from typing import Literal
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException, Query, Request
-from x01 import Rules, LegState, SEGMENTS, DOUBLES, checkout_routes
+from x01 import Rules, LegState, SEGMENTS, DOUBLES, RULE_VERSION, checkout_routes
 
 WINDOWS=(5,10,20,50,100,250)
 BINS=((0,0),(1,59),(60,79),(80,99),(100,119),(120,139),(140,179),(180,180))
@@ -49,10 +49,10 @@ def known_finish(r,v):
     b=v["before"]
     return can_finish(r["start"],r["in_rule"],r["out_rule"],b["remaining"],b["opened"])
 
-def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None,dart_type="all"):
+def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None,dart_type="all",rule_version=None):
     order="DESC" if recent_eligible is not None else "ASC"
     rows=c.execute(f"""SELECT * FROM matches WHERE owner_id=? AND status='completed'
-      AND game_mode=? AND (?='all' OR source=?) AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at) {order},id {order}""",(owner,str(start),source,source,dart_type,dart_type))
+      AND game_mode=? AND (? IS NULL OR rule_version=?) AND (?='all' OR source=?) AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at) {order},id {order}""",(owner,str(start),rule_version,rule_version,source,source,dart_type,dart_type))
     eligible_count=0
     for row in rows:
         if source!="all" and row["source"]!=source:continue
@@ -64,7 +64,7 @@ def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligibl
         if opponent and not any(opponent.casefold()==x.casefold() for x in names[1:]):continue
         if recent_eligible is not None and (row["summary_json"] is not None or (len(names)>1)!=(scope=="competitive")):continue
         m=dict(id=row["id"],played_at=row["played_at"] if row["played_at"] is not None else row["created_at"],
-               source=row["source"],rules=r,names=names,state=state,summary=json.loads(row["summary_json"]) if row["summary_json"] else None,legs=[])
+               source=row["source"],dart_type=row["dart_type"],rules=r,names=names,state=state,summary=json.loads(row["summary_json"]) if row["summary_json"] else None,legs=[])
         if m["summary"] is None:
             grouped={}
             for v in c.execute("SELECT player,leg,set_number,before_json,result_json FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id",(row["id"],)):
@@ -383,10 +383,55 @@ class ChartSeries:
                 rolling50=self.windows[50].average(),career=self.career.average(),
                 **{k:v for k,v in self.windows[self.n].result().items() if k!="average"}))
 
-def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False):
-    current=Totals();previous=Totals();lifetime=Totals()
+class PeriodTotals:
+    def __init__(self, period, n):
+        self.current = Totals()
+        self.previous = Totals()
+        self.recent = deque(maxlen=2*n) if period == "last" else None
+        self.n = n
+
+    def add(self, fact, bucket):
+        if self.recent is not None:
+            self.recent.append(fact)
+        elif bucket == 1:
+            self.current.merge(fact)
+        elif bucket == -1:
+            self.previous.merge(fact)
+
+    def result(self):
+        if self.recent is not None:
+            split = max(0, len(self.recent) - self.n)
+            for i, fact in enumerate(self.recent):
+                (self.previous if i < split else self.current).merge(fact)
+        return self.current.result(), self.previous.result()
+
+
+def equipment_metrics(window, unit):
+    current, previous = window.result()
+    sample_key = "legs" if unit == "leg" else "matches"
+    keys = ("average", "known_darts", "checkout_pct", "checkout_attempts",
+            "checkout_visit_pct", "checkout_eligible_visits", "consistency",
+            "consistency_visits")
+    return dict(
+        **{key: current[key] for key in keys},
+        records=current[sample_key],
+        previous_average=previous["average"],
+        previous_known_darts=previous["known_darts"],
+        previous_records=previous[sample_key],
+        average_change=average_change(current, previous),
+    )
+
+
+def average_change(current, previous):
+    return (None if current["average"] is None or previous["average"] is None
+            else round(current["average"] - previous["average"], 2))
+
+
+def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all"):
+    periods=PeriodTotals(period,n);lifetime=Totals()
+    equipment={kind: PeriodTotals(period,n) for kind in ("bar","metal")} if compare_equipment else {}
     sm=SummaryTotals();ps=SummaryTotals();sl=SummaryTotals()
-    recent=deque(maxlen=2*n);summaries=deque(maxlen=2*n)
+    summaries=deque(maxlen=2*n)
     trend=deque(maxlen=min(n,100) if period=="last" else 100)
     rolling=deque();rp=rd=0;selected=0;best={}
     series=ChartSeries(n,min(n,100) if period=="last" else 100) if charts else None
@@ -396,7 +441,12 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
         return 1 if lo<=t<hi else -1 if prev_lo<=t<lo else 0
     for m in records:
         t=m["played_at"];b=bucket(t)
+        kind=m.get("dart_type", "unspecified")
+        included=dart_type=="all" or kind==dart_type
+        comparison=equipment.get(kind)
+        if not included and comparison is None:continue
         if m["summary"] is not None:
+            if not included:continue
             sl.add(m["summary"])
             if unit=="match":
                 if period=="last":summaries.append(m["summary"])
@@ -406,37 +456,37 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
         legs=flatten([m])
         whole=Totals();whole.match(m)
         for leg in legs:whole.leg(leg)
-        lifetime.merge(whole)
-        for k,v in records_for([m],legs).items():
-            if k not in best or (v["value"]<best[k]["value"] if k=="fewest_winning_leg_darts" else v["value"]>best[k]["value"]):best[k]=v
+        if included:
+            lifetime.merge(whole)
+            for k,v in records_for([m],legs).items():
+                if k not in best or (v["value"]<best[k]["value"] if k=="fewest_winning_leg_darts" else v["value"]>best[k]["value"]):best[k]=v
         units=[(None,whole)] if unit=="match" else ((leg["index"]+1,leg) for leg in legs)
         for i,value in units:
             if unit=="match":fact=value
             else:fact=Totals();fact.leg(value)
+            if comparison is not None:comparison.add(fact,b)
+            if not included:continue
             p=fact.c["known_count_points"];d=fact.c["known_darts"]
             rolling.append((p,d));rp+=p;rd+=d
             if len(rolling)>n:
                 pp,dd=rolling.popleft();rp-=pp;rd-=dd
-            if period=="last":recent.append(fact)
-            elif b==1:current.merge(fact)
-            elif b==-1:previous.merge(fact)
+            periods.add(fact,b)
             if series is not None:series.add(fact,m["id"],i,t,period=="last" or b==1)
             if period=="last" or b==1:
                 selected+=1
                 trend.append(dict(match_id=m["id"],leg=i,played_at=t,average=ratio(p,d,3),rolling=ratio(rp,rd,3)))
     if period=="last":
-        rr=list(recent);selected=min(n,selected)
-        for fact in rr[-n:]:current.merge(fact)
-        for fact in rr[:-n]:previous.merge(fact)
+        selected=min(n,selected)
         ss=list(summaries)
         for x in ss[-n:]:sm.add(x)
         for x in ss[:-n]:ps.add(x)
-    result=current.result();prior=previous.result()
-    delta=None if result["average"] is None or prior["average"] is None else round(result["average"]-prior["average"],2)
+    result,prior=periods.result()
+    delta=average_change(result,prior)
     result_data=dict(current=result,previous=prior,lifetime=lifetime.result(),average_change=delta,
         summary_only=sm.result(),summary_previous=ps.result(),summary_lifetime=sl.result(),
         records=best,trend=list(trend),trend_total=selected,unit=unit,period=period,window=n)
     if series is not None:result_data["charts"]=list(series.points)
+    if compare_equipment:result_data["equipment"]={kind: equipment_metrics(window,unit) for kind,window in equipment.items()}
     return result_data
 
 def install(site,db,require):
@@ -445,13 +495,18 @@ def install(site,db,require):
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",
               source:Literal["all","live","manual_detail","manual_summary"]="all",
               opponent:str=Query("",max_length=50),period:Literal["last","lifetime","week","month","year","custom"]="last",
-              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False):
+              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False):
         a=require(request)
         if n not in WINDOWS:raise HTTPException(422,"Invalid rolling window")
         tz=ZoneInfo(a["timezone"])
         lo,hi,prev=bounds(period,tz,after,before)
         with db() as c:
             c.execute("BEGIN")
-            result=stream_report(iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,dart_type=dart_type),period,unit,n,lo,hi,prev,charts=charts)
+            records = iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,
+                dart_type="all" if compare_equipment else dart_type,
+                rule_version=RULE_VERSION if compare_equipment else None)
+            result=stream_report(records,period,unit,n,lo,hi,prev,charts=charts,
+                compare_equipment=compare_equipment,dart_type=dart_type)
         result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"],dart_type=dart_type)
+        if compare_equipment:result["filters"]["rule_version"]=RULE_VERSION
         return result

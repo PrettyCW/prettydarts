@@ -145,6 +145,7 @@ def test_practice_local_batch_and_no_idle_requests(tmp_path):
             page.locator('[name=display_name]').fill("Batch QA")
             page.locator('[name=password]').fill(PASSWORD)
             page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
             page.goto(base+"/practice")
             click(page,"select","CUSTOM")
             page.locator('[name=targets]').fill("T20,D20,BULL")
@@ -197,6 +198,7 @@ def test_slow_network_local_scoring_feedback(tmp_path):
             page.locator('[name=display_name]').fill("Slow QA")
             page.locator('[name=password]').fill(PASSWORD)
             page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
             page.goto(base+"/practice")
             click(page,"select","CUSTOM")
             page.locator('[name=targets]').fill("T20,D20,BULL")
@@ -248,6 +250,7 @@ def test_unified_mobile_count_up_history(tmp_path,engine):
             page.locator('[name=display_name]').fill("Unified QA")
             page.locator('[name=password]').fill("a")
             page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
             page.goto(base+"/practice")
             click(page,"select","P02")
             page.locator('#practice-start [name=dart_type][value="bar"]').check()
@@ -293,6 +296,7 @@ def test_interactive_analytics_graphs(tmp_path,engine):
             page.locator('[name=display_name]').fill("Graph QA")
             page.locator('[name=password]').fill("a")
             page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
             page.goto(base+"/stats?game=x01&tab=graphs")
             expect(page.get_by_text("Advanced X01 filters",exact=True)).to_be_visible()
             csrf=page.locator("#stats-hub").get_attribute("data-csrf")
@@ -324,4 +328,59 @@ def test_interactive_analytics_graphs(tmp_path,engine):
             assert len(requests)==before
             assert not errors,errors
             print(f"QA {engine}: weighted career and individual averages, interactive slider, graph categories, no extra network and mobile bounds verified",flush=True)
+        browser.close()
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_dartboard_and_equipment_mobile(tmp_path, engine):
+    with sync_playwright() as pw:
+        browser = getattr(pw,engine).launch(**({"args":["--no-sandbox"]} if engine=="chromium" else {}))
+        page = browser.new_page(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
+        errors, requests = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: requests.append(r.url))
+        with server(tmp_path/"dartboard.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("dartboardqa")
+            page.locator('[name=display_name]').fill("Dartboard QA")
+            page.locator('[name=password]').fill("a")
+            page.get_by_role("button", name="Register", exact=True).click()
+            page.wait_for_url(base+"/")
+            page.goto(base+"/stats?game=x01&tab=graphs")
+            filters = page.get_by_text("Advanced X01 filters", exact=True)
+            expect(filters).to_be_visible()
+            headers = {"X-CSRF-Token": page.locator("#stats-hub").get_attribute("data-csrf")}
+            for kind, darts in (("bar",["MISS","D20"]), ("metal",["D20"])):
+                r = page.request.post(base+"/api/matches", headers=headers,
+                    data=dict(key=f"board-create-{kind}", start=40, dart_type=kind))
+                assert r.status == 201, r.text()
+                r = page.request.post(base+f"/api/matches/{r.json()['id']}/visits", headers=headers,
+                    data=dict(key=f"board-visit-{kind}-01", revision=0, player=0, mode="dart",
+                              darts=darts, checkout_attempts=len(darts)))
+                assert r.status == 200, r.text()
+            filters.click()
+            page.locator("#stats-filter [name=start]").fill("40")
+            page.locator("#stats-filter button").click()
+            expect(page.locator("#graph-0 .chart-values")).to_contain_text("Career 80")
+            count = len(requests)
+            page.get_by_role("button", name="Dartboard", exact=True).tap()
+            expect(page.get_by_text("3 recorded individual darts, including misses.")).to_be_visible()
+            no_overflow(page)
+            expect(page.get_by_role("row",name="Double 2 66.67%")).to_be_visible()
+            detail = page.locator("[data-segment-detail]")
+            page.get_by_role("button", name="Miss", exact=True).tap()
+            expect(detail).to_have_text("Miss · 1 throw · 33.33%")
+            page.locator('[data-segment="BULL"]').tap()
+            expect(detail).to_have_text("Inner bull · 0 throws · 0%")
+            bull = page.locator('[data-segment="BULL"]')
+            bull.focus()
+            bull.press("ArrowLeft")
+            expect(detail).to_have_text("Outer bull · 0 throws · 0%")
+            page.get_by_role("button", name="Equipment", exact=True).tap()
+            expect(page.get_by_role("heading", name="Equipment comparison")).to_be_visible()
+            expect(page.get_by_role("row", name="3-dart average 60 · 2 known darts 120 · 1 known dart", exact=True)).to_be_visible()
+            expect(page.get_by_role("row", name="Checkout % (declared) 50% · 2 attempts 100% · 1 attempt")).to_be_visible()
+            no_overflow(page)
+            assert len(requests) == count
+            assert not errors, errors
+            print(f"QA {engine} 390px: exact-dart board touch and keyboard, equipment coverage and zero extra requests verified",flush=True)
         browser.close()

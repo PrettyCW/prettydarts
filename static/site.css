@@ -31,3 +31,12 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
 .chart-values{border-top:1px solid var(--border);padding-top:10px;min-height:80px}.chart-value-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:6px 12px;font-size:13px;margin:8px 0}
 .chart-value-grid span{display:flex;justify-content:space-between;gap:8px;min-width:0}.chart-value-grid b{color:var(--pink);white-space:nowrap}
 @media(max-width:600px){.chart-legend{font-size:12px;gap:6px 10px}.chart-value-grid{grid-template-columns:repeat(2,minmax(0,1fr));font-size:12px}.chart-values{min-height:110px}}
+
+.dartboard-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));align-items:start;gap:18px}
+.dartboard{display:block;width:100%;max-width:400px;height:auto;justify-self:center;touch-action:manipulation}
+.dartboard text{fill:var(--text);font:12px system-ui;pointer-events:none}
+.dartboard [data-segment]{cursor:pointer;stroke:#120f17;stroke-width:1.2}
+.dartboard [aria-pressed=true],.dartboard [data-segment]:focus-visible{stroke:#fff;stroke-width:2.4;outline:none}
+.dartboard-selection{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.dartboard-selection [aria-pressed=true]{border-color:var(--pink);color:var(--pink)}
+.dartboard-selection p{font-weight:650;margin:0}
