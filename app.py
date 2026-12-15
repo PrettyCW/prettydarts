@@ -20,6 +20,7 @@ from live import MIGRATION, install as install_live
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
+from modes import install as install_modes
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -286,6 +287,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_history(site, db, require, csrf_check)
     install_analytics(site, db, require)
     install_practice(site, db, require, csrf_check)
+    install_modes(site, db, require, csrf_check)
 
     @site.get("/play")
     def play(request: Request):
@@ -293,7 +295,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         if not a:
             return redirect("/login")
         body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
-        return page("Play",body,a)
+        return page("Play",f'<p><a class="btn-primary" href="{url("/games")}">Cricket, Count Up &amp; Around the Clock</a></p>'+body,a)
 
     @site.get("/history")
     def history(request: Request):
@@ -308,7 +310,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        return page("Stats",f'<div id="stats" data-base="{url("")}"></div><script src="{url("/static/stats.js")}" defer></script>',a)
+        return page("Stats",f'<p><a class="btn-primary" href="{url("/games?stats=1")}">Other game statistics</a></p><div id="stats" data-base="{url("")}"></div><script src="{url("/static/stats.js")}" defer></script>',a)
 
     @site.get("/practice")
     def practice(request: Request):
@@ -317,6 +319,14 @@ def create_app(db_path=None, base_path=None, secure=None):
             return redirect("/login")
         body=f'<div id="practice" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
         return page("Practice",body,a)
+
+    @site.get("/games")
+    def games(request: Request):
+        a=session(request)
+        if not a:
+            return redirect("/login")
+        body=f'<p><a href="{url("/play")}">X01 scoring</a></p><div id="games" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
+        return page("Play",body,a)
 
     def placeholder(title):
         def endpoint(request: Request):
