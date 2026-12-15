@@ -147,7 +147,10 @@ def install(site,db,require,csrf_check):
         with db() as c:
             c.execute("BEGIN");r=visible(c,a["id"],target)
             stats,_,_=sample(load(c,target,501,"straight","double",source,""),scope)
-            return dict(**identity(r),source=source,scope=scope,stats=stats,
+            own_stats=None
+            if target!=a["id"]:
+                own_stats,_,_=sample(load(c,a["id"],501,"straight","double",source,""),scope)
+            return dict(**identity(r),source=source,scope=scope,stats=stats,comparison=own_stats,
                         achievements=[x for x in achievements(c,target) if x["unlocked"]])
     @site.get("/api/community/achievements")
     def own_achievements(request:Request):
