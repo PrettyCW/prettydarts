@@ -49,10 +49,10 @@ def known_finish(r,v):
     b=v["before"]
     return can_finish(r["start"],r["in_rule"],r["out_rule"],b["remaining"],b["opened"])
 
-def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None):
+def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None,dart_type="all"):
     order="DESC" if recent_eligible is not None else "ASC"
     rows=c.execute(f"""SELECT * FROM matches WHERE owner_id=? AND status='completed'
-      AND game_mode=? AND (?='all' OR source=?) ORDER BY coalesce(played_at,created_at) {order},id {order}""",(owner,str(start),source,source))
+      AND game_mode=? AND (?='all' OR source=?) AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at) {order},id {order}""",(owner,str(start),source,source,dart_type,dart_type))
     eligible_count=0
     for row in rows:
         if source!="all" and row["source"]!=source:continue
@@ -80,8 +80,8 @@ def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligibl
             if eligible_count>=recent_eligible:break
     
 
-def load(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None):
-    records=list(iter_records(c,owner,start,in_rule,out_rule,source,opponent,recent_eligible=recent_eligible,scope=scope))
+def load(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None,dart_type="all"):
+    records=list(iter_records(c,owner,start,in_rule,out_rule,source,opponent,recent_eligible=recent_eligible,scope=scope,dart_type=dart_type))
     return list(reversed(records)) if recent_eligible is not None else records
 
 def windows(items,period,n,lo=None,hi=None,prev_lo=None):
@@ -395,13 +395,13 @@ def install(site,db,require):
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",
               source:Literal["all","live","manual_detail","manual_summary"]="all",
               opponent:str=Query("",max_length=50),period:Literal["last","lifetime","week","month","year","custom"]="last",
-              unit:Literal["match","leg"]="match",n:int=20,after:date|None=None,before:date|None=None):
+              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None):
         a=require(request)
         if n not in WINDOWS:raise HTTPException(422,"Invalid rolling window")
         tz=ZoneInfo(a["timezone"])
         lo,hi,prev=bounds(period,tz,after,before)
         with db() as c:
             c.execute("BEGIN")
-            result=stream_report(iter_records(c,a["id"],start,in_rule,out_rule,source,opponent),period,unit,n,lo,hi,prev)
-        result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"])
+            result=stream_report(iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,dart_type=dart_type),period,unit,n,lo,hi,prev)
+        result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"],dart_type=dart_type)
         return result
