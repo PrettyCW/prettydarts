@@ -432,3 +432,44 @@ def test_practice_progression_mobile(tmp_path, engine):
             assert not errors,errors
             print(f"QA {engine}: practice trend, aggregate coverage, local inspection, equipment filter, Count Up separation and mobile bounds verified",flush=True)
         browser.close()
+
+
+@pytest.mark.parametrize("engine", ["chromium","webkit"])
+def test_profile_progression_mobile(tmp_path,engine):
+    with sync_playwright() as pw:
+        browser=getattr(pw,engine).launch(**({"args":["--no-sandbox"]} if engine=="chromium" else {}))
+        page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+        errors=[];requests=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.on("request",lambda r:requests.append(r.url))
+        with server(tmp_path/"profile.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("profileqa")
+            page.locator('[name=display_name]').fill("Profile QA")
+            page.locator('[name=password]').fill("a")
+            page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
+            page.goto(base+"/more")
+            headers={"X-CSRF-Token":page.locator("#community").get_attribute("data-csrf")}
+            for k in range(2):
+                r=page.request.post(base+"/api/matches",headers=headers,data=dict(key=f"profile-create-{k:08}",start=501,dart_type="metal"))
+                assert r.status==201,r.text()
+                m=r.json()
+                for i,darts in enumerate([["T20"]*3,["T20"]*3,["T20","T19","D12"]]):
+                    r=page.request.post(base+f"/api/matches/{m['id']}/visits",headers=headers,data=dict(key=f"profile-visit-{i:08}",revision=i,player=0,mode="dart",darts=darts))
+                    assert r.status==200,r.text()
+            page.get_by_text("Profile filters",exact=True).click()
+            page.locator("#profile-filter [name=scope]").select_option("solo")
+            page.locator("#profile-filter [name=dart_type]").select_option("metal")
+            page.locator("#profile-filter button").click()
+            expect(page.locator("#profile-trend .chart-values")).to_contain_text("Rolling 50 167")
+            expect(page.get_by_role("heading",name="Personal records")).to_be_visible()
+            before=len(requests)
+            page.locator("#profile-trend input").fill("0")
+            expect(page.locator("#profile-trend .chart-values")).to_contain_text("Sample 1")
+            assert len(requests)==before
+            assert not page.locator("#privacy [name=public_profile]").is_checked()
+            no_overflow(page)
+            assert not errors,errors
+            print(f"QA {engine}: private profile, comparable equipment/rules, career records, interactive local graph and mobile layout verified",flush=True)
+        browser.close()

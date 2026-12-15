@@ -116,3 +116,34 @@ def test_practice_config_and_privacy(tmp_path):
         assert a.get(C+"/practice?drill=P03").json()["total"]==0
         assert privacy(a,h,False,False).status_code==200
         assert a.get(path).json()["total"]==0
+
+
+def test_profile_progression_privacy_coverage_and_rule_scope(tmp_path):
+    path=tmp_path/"db"
+    with client(path) as a,client(path) as b:
+        register(a);register(b,"second");h=headers(a);hb=headers(b)
+        # Two nine-dart legs recorded by one owner, another equipment type and a different rule.
+        m=nine_legs(a,h,2)
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE matches SET dart_type='bar' WHERE id=?",(m["id"],))
+        other=nine_legs(a,h,1)
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE matches SET dart_type='metal' WHERE id=?",(other["id"],))
+        assert privacy(a,h,True,False).status_code==200
+        q=C+f"/players/{uid(a)}?source=manual_detail&scope=solo&dart_type=bar&n=10"
+        p=b.get(q).json();d=p["progression"]
+        assert d["career"]["legs"]==2 and d["career"]["average"]==167
+        assert d["career"]["known_darts"]==18 and d["career"]["exact_darts"]==18
+        assert d["current"]["legs"]==2 and d["previous"]["legs"]==0
+        assert len(d["trend"])==2 and d["trend"][-1]["rolling"]==167
+        assert d["records"]["best_leg_average"]==167 and d["records"]["fewest_winning_leg_darts"]==9
+        assert all(set(t)=={"index","played_at","individual","rolling"} and t["played_at"]%86400==0 for t in d["trend"])
+        assert p["comparison_progression"]["career"]["legs"]==0 and p["head_to_head"] is None
+        assert b.get(q.replace("dart_type=bar","dart_type=metal")).json()["progression"]["career"]["legs"]==1
+        assert b.get(q.replace("scope=solo","scope=competitive")).json()["progression"]["career"]["legs"]==0
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE matches SET rule_version=999 WHERE id=?",(m["id"],))
+        assert b.get(q).json()["progression"]["career"]["legs"]==0
+        assert b.get(q.replace("n=10","n=7")).status_code==422
+        assert privacy(a,h,False,False).status_code==200
+        assert b.get(q).status_code==404

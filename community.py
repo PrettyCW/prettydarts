@@ -7,7 +7,8 @@ from typing import Literal
 from fastapi import HTTPException, Query, Request
 from pydantic import Field
 from live import Model, encode
-from analytics import load, iter_records
+from analytics import load, iter_records, stream_report
+from x01 import RULE_VERSION
 from practice import CATALOG, VERSION as DRILL_VERSION, rank_value
 
 MIGRATION=(
@@ -98,6 +99,29 @@ def achievements(c,owner):
     return [dict(id=k,name=name,progress=progress,goal=goal,unlocked=(best>=goal if k.startswith("avg_") else progress>=goal))
             for k,name,progress,goal in entries]
 
+def profile_report(c,owner,source,scope,dart_type,n):
+    """Share only aggregate facts; no guest names, match IDs or raw observations."""
+    def records():
+        for m in iter_records(c,owner,501,"straight","double",source,"",dart_type=dart_type,rule_version=RULE_VERSION):
+            if m["summary"] is None and (len(m["names"])>1)==(scope=="competitive"):
+                yield m
+    report=stream_report(records(),period="last",unit="leg",n=n)
+    fields=("legs","visits","known_visits","known_darts","exact_darts","average",
+            "checkout_pct","checkout_attempts","attempt_known_visits","checkout_count",
+            "winning_legs","darts_per_win","leg_win_pct","competitive_legs","leg_wins")
+    def compact(t):
+        return {k:t[k] for k in fields}
+    # Coarsen dates to UTC days and strip record identifiers. The plotted sample is
+    # chronological per account, not evidence of shared match participation.
+    trend=[dict(index=i+1,played_at=t["played_at"]//86400*86400,
+                individual=t["average"],rolling=t["rolling"])
+           for i,t in enumerate(report["trend"])]
+    return dict(current=compact(report["current"]),previous=compact(report["previous"]),
+                career=compact(report["lifetime"]),career_matches=report["lifetime"]["matches"],
+                change=report["average_change"],trend=trend,
+                records={k:v["value"] for k,v in report["records"].items()},
+                window=n,rule_version=RULE_VERSION)
+
 def rank(rows,reverse):
     rows.sort(key=lambda r:(-r["_value"] if reverse else r["_value"],r["id"]))
     last=None;position=0
@@ -144,15 +168,27 @@ def install(site,db,require,csrf_check):
         return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page)
 
     @site.get("/api/community/players/{target}")
-    def profile(request:Request,target:int,source:Literal["live","manual_detail"]="live",scope:Literal["solo","competitive"]="competitive"):
+    def profile(request:Request,target:int,source:Literal["live","manual_detail"]="live",scope:Literal["solo","competitive"]="competitive",
+                dart_type:Literal["all","unspecified","bar","metal"]="all",n:int=50):
+        if n not in (10,20,50):raise HTTPException(422,"Invalid profile window")
         a=require(request)
         with db() as c:
             c.execute("BEGIN");r=visible(c,a["id"],target)
-            stats,_,_=sample(load(c,target,501,"straight","double",source,"",recent_eligible=50,scope=scope),scope)
-            own_stats=None
+            def division_sample(owner):
+                records=list(iter_records(c,owner,501,"straight","double",source,"",
+                    recent_eligible=50,scope=scope,dart_type=dart_type,rule_version=RULE_VERSION))
+                return sample(list(reversed(records)),scope)[0]
+            stats=division_sample(target)
+            progression=profile_report(c,target,source,scope,dart_type,n)
+            own_stats=own_progression=None
             if target!=a["id"]:
-                own_stats,_,_=sample(load(c,a["id"],501,"straight","double",source,"",recent_eligible=50,scope=scope),scope)
-            return dict(**identity(r),source=source,scope=scope,stats=stats,comparison=own_stats,
+                own_stats=division_sample(a["id"])
+                own_progression=profile_report(c,a["id"],source,scope,dart_type,n)
+            return dict(**identity(r),source=source,scope=scope,dart_type=dart_type,
+                        stats=stats,comparison=own_stats,progression=progression,
+                        comparison_progression=own_progression,
+                        head_to_head=None,head_to_head_reason="Matches do not store verified opposing account identities.",
+                        verification="self_reported",
                         achievements=[x for x in achievements(c,target) if x["unlocked"]])
     @site.get("/api/community/achievements")
     def own_achievements(request:Request):

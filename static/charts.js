@@ -23,7 +23,7 @@ function line(container,points,series,{title="",suffix="",timezone="UTC",unit="m
  const svg=container.querySelector("svg"),range=container.querySelector("input"),cursor=container.querySelector(".chart-cursor"),out=container.querySelector(".chart-values");
  let selected=-1;
  function show(i){i=Math.max(0,Math.min(points.length-1,Math.round(i)));if(i===selected)return;selected=i;range.value=i;cursor.setAttribute("x1",x(i));cursor.setAttribute("x2",x(i));const p=points[i];
-  out.innerHTML='<strong>'+esc(date(p.played_at)+(unit==="practice"?" · Practice #"+p.id:" · Match #"+p.match_id+(unit==="leg"&&p.leg?" · Leg "+p.leg:"")))+'</strong><div class="chart-value-grid">'+series.map(([field,name])=>'<span>'+esc(name)+' <b>'+esc(fmt(p[field],suffix))+'</b></span>').join("")+'</div>'+(coverage.length?'<p class="muted">'+coverage.map(([field,name])=>esc(name+": "+fmt(p[field]))).join(" · ")+'</p>':"");
+  out.innerHTML='<strong>'+esc(date(p.played_at)+(unit==="profile"?" · Sample "+p.index:unit==="practice"?" · Practice #"+p.id:" · Match #"+p.match_id+(unit==="leg"&&p.leg?" · Leg "+p.leg:"")))+'</strong><div class="chart-value-grid">'+series.map(([field,name])=>'<span>'+esc(name)+' <b>'+esc(fmt(p[field],suffix))+'</b></span>').join("")+'</div>'+(coverage.length?'<p class="muted">'+coverage.map(([field,name])=>esc(name+": "+fmt(p[field]))).join(" · ")+'</p>':"");
  }
  range.addEventListener("input",()=>show(Number(range.value)));
  function pointer(e){const r=svg.getBoundingClientRect();if(!r.width)return;const local=(e.clientX-r.left)*w/r.width;show((local-left)/(w-left-right)*(points.length-1))}

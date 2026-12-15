@@ -68,7 +68,7 @@ async function render(){
         const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n,career:period==="career"});if(current!==seq)return;practiceData=p;h+=practiceReport(p);if(tab==="graphs")h+='<p class="muted">Count Up match statistics remain separate in Overview.</p>';
       }
     }
-    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');out.innerHTML=game==="all"?recent+h:h+recent;if(practiceData)drawPractice(out,practiceData);
+    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');if(game==="all")h+='<p><a href="'+esc(base)+'/more">Player profiles and comparisons</a></p>';out.innerHTML=game==="all"?recent+h:h+recent;if(practiceData)drawPractice(out,practiceData);
  }catch(e){if(current===seq)out.textContent=e.message}
 }
 root.addEventListener("click",e=>{

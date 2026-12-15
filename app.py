@@ -362,7 +362,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><script src="{url("/static/community.js")}" defer></script>'
+        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/community.js")}" defer></script>'
         return page("More",body,a)
 
     @root.middleware("http")
