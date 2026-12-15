@@ -1,4 +1,5 @@
 "use strict";
+(()=>{
 const dartLabel=v=>({bar:"Bar Darts",metal:"Metal Darts",unspecified:"Unspecified"})[v]||"Unspecified";
 
 window.PrettyX01=function(root,selection={}){
@@ -32,3 +33,5 @@ async function load(){const id=++seq;out.textContent="Loading statistics…";try
 byId("stats-filter").addEventListener("submit",e=>{e.preventDefault();filters=Object.fromEntries(new FormData(e.target));load()});
 load();
 };
+
+})();
