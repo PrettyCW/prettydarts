@@ -16,6 +16,7 @@ from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from live import MIGRATION, install as install_live
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -73,7 +74,12 @@ def create_app(db_path=None, base_path=None, secure=None):
                 for sql in SCHEMA:
                     c.execute(sql)
                 c.execute("PRAGMA user_version=1")
-            elif version != 1:
+                version = 1
+            if version == 1:
+                for sql in MIGRATION:
+                    c.execute(sql)
+                c.execute("PRAGMA user_version=2")
+            elif version != 2:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -129,15 +135,15 @@ def create_app(db_path=None, base_path=None, secure=None):
         return RedirectResponse(url(path), status_code=303)
 
     def page(title, body, account=None):
-        links = " ".join(f'<a href="{url(p)}">{label}</a>' for p, label in
+        links = " ".join(f'<a class="nav-link {"active" if title==label else ""}" href="{url(p)}">{label}</a>' for p, label in
                          [("/", "Home"), ("/play", "Play"), ("/practice", "Practice"),
                           ("/history", "History"), ("/stats", "Stats"), ("/more", "More")])
         auth = (f'<form method="post" action="{url("/logout")}"><input type="hidden" name="csrf" value="{account["csrf"]}"><button>Sign out</button></form>'
                 if account else f'<a href="{url("/login")}">Sign in</a> · <a href="{url("/register")}">Register</a>')
         return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} · PrettyDarts</title>
-<link rel="stylesheet" href="{url('/static/site.css')}"></head><body><header><strong>PrettyDarts</strong><nav>{links}</nav>{auth}</header>
-<main><h1>{escape(title)}</h1>{body}</main></body></html>""")
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e0c11"><title>{escape(title)} · PrettyDarts</title>
+<link rel="stylesheet" href="{url('/static/site.css')}"></head><body><div class="top-glow"></div><header class="site-header"><div class="container header-inner"><a class="logo" href="{url("/")}"><span class="logo-mark">PD</span><span><span class="logo-name">Pretty<span>Darts</span></span><span class="logo-sub">DARTS ANALYTICS</span></span></a><nav class="header-nav" aria-label="Main navigation">{links}</nav><div class="header-right">{auth}</div></div></header>
+<main class="container"><div class="eyebrow">PrettyDarts</div><h1>{escape(title)}</h1>{body}</main></body></html>""")
 
     def auth_form(kind, request):
         if session(request):
@@ -174,7 +180,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     def home(request: Request):
         a = session(request)
         body = f'<p>Welcome, {escape(a["display_name"])}.</p>' if a else '<p>Track your darts, practice and progress.</p>'
-        return page("Home", body + "<p>Foundation release. Live scoring and statistics are upcoming.</p>", a)
+        return page("Home", body + f'<p><a class="btn-primary" href="{url("/play")}">Play or resume a match</a></p><p class="muted">Lifetime statistics and practice are upcoming.</p>', a)
 
     @site.get("/register")
     def registration(request: Request):
@@ -263,14 +269,15 @@ def create_app(db_path=None, base_path=None, secure=None):
                       (display_name, timezone, scoring_mode, a["id"]))
         return redirect("/settings")
 
-    @site.get("/api/matches/{match_id}")
-    def match(request: Request, match_id: int):
-        a = require(request)
-        with db() as c:
-            row = c.execute("SELECT * FROM matches WHERE id=? AND owner_id=?", (match_id,a["id"])).fetchone()
-        if row is None:
-            raise HTTPException(404, "Match not found")
-        return dict(row)
+    install_live(site, db, require, csrf_check)
+
+    @site.get("/play")
+    def play(request: Request):
+        a = session(request)
+        if not a:
+            return redirect("/login")
+        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/play.js")}" defer></script>'
+        return page("Play",body,a)
 
     def placeholder(title):
         def endpoint(request: Request):
@@ -283,7 +290,7 @@ def create_app(db_path=None, base_path=None, secure=None):
             return page(title, content, a)
         return endpoint
 
-    for name in ("Play","Practice","History","Stats","More"):
+    for name in ("Practice","History","Stats","More"):
         site.add_api_route("/"+name.lower(), placeholder(name), methods=["GET"], name=name.lower())
 
     @root.middleware("http")
