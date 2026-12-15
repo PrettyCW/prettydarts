@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from live import MIGRATION, install as install_live
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
+from analytics import install as install_analytics
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -186,7 +187,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     def home(request: Request):
         a = session(request)
         body = f'<p>Welcome, {escape(a["display_name"])}.</p>' if a else '<p>Track your darts, practice and progress.</p>'
-        return page("Home", body + f'<p><a class="btn-primary" href="{url("/play")}">Play or resume a match</a></p><p class="muted">Lifetime statistics and practice are upcoming.</p>', a)
+        return page("Home", body + f'<p><a class="btn-primary" href="{url("/play")}">Play or resume a match</a></p><p class="muted">View your performance in Stats. Practice is upcoming.</p>', a)
 
     @site.get("/register")
     def registration(request: Request):
@@ -277,6 +278,7 @@ def create_app(db_path=None, base_path=None, secure=None):
 
     install_live(site, db, require, csrf_check)
     install_history(site, db, require, csrf_check)
+    install_analytics(site, db, require)
 
     @site.get("/play")
     def play(request: Request):
@@ -294,6 +296,13 @@ def create_app(db_path=None, base_path=None, secure=None):
         body=f'<div id="history" data-base="{url("")}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"></div><script src="{url("/static/history.js")}" defer></script>'
         return page("History",body,a)
 
+    @site.get("/stats")
+    def stats(request: Request):
+        a=session(request)
+        if not a:
+            return redirect("/login")
+        return page("Stats",f'<div id="stats" data-base="{url("")}"></div><script src="{url("/static/stats.js")}" defer></script>',a)
+
     def placeholder(title):
         def endpoint(request: Request):
             a = session(request)
@@ -305,7 +314,7 @@ def create_app(db_path=None, base_path=None, secure=None):
             return page(title, content, a)
         return endpoint
 
-    for name in ("Practice","Stats","More"):
+    for name in ("Practice","More"):
         site.add_api_route("/"+name.lower(), placeholder(name), methods=["GET"], name=name.lower())
 
     @root.middleware("http")
