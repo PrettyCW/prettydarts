@@ -79,7 +79,8 @@ def test_invalid_and_live_history(tmp_path):
         assert d["status"]=="completed"
         r=c.get(P+f"/api/history/{m['id']}").json()
         assert r["source"]=="live" and len(r["visits"])==1
-        assert c.get(P+"/history").status_code==200
+        r=c.get(P+"/history")
+        assert r.status_code==303 and r.headers["location"]==P+"/stats?tab=history"
         assert c.get(P+"/static/history.js").status_code==200
 
 def test_csv_formula_safety():
