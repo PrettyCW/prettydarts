@@ -177,6 +177,13 @@ def checkout_throw(p,c,seed,s,d):
     cap=9 if p=="P13" else 3 if p in ("P14","P15","P16","P17") else None
     ended=won or (cap is not None and (s["attempt_darts"]>=cap or (bust and cap==3)))
     if ended:
+        # A nine-throw house challenge can end midway through a visit after an early bust.
+        # Preserve the actual credited prefix; do not manufacture a third dart.
+        if s["pending"]:
+            credited=s["visit_start"]-s["left"]
+            s["points"]+=credited;s["visit_points"]=credited
+            record_visit(s)
+            s["pending"]=[];s["visit_start"]=s["left"]
         s["attempts"]+=1;s["successes"]+=int(won)
         if won:s["finish_darts"]+=s["attempt_darts"]
         s["last_start"]=s["start"];s["last_success"]=won

@@ -121,3 +121,17 @@ def test_access_and_abandon(tmp_path):
         assert a.get(P+"/practice").status_code==200
         assert a.get(P+"/static/dartpad.js").status_code==200
         assert a.get(P+"/static/practice.js").status_code==200
+
+def test_121_nine_dart_cap_after_early_bust():
+    c,s=initial("P13")
+    # Early bust shifts the visit boundary; the ninth physical dart is mid-visit.
+    for d in ["T20","MISS","MISS","T20","S2","S1","S1","S1","S1"]:
+        s=dart("P13",c,s,d)
+    # T20 leaves 1 and busts immediately on dart four. S2 plus four S1 follow.
+    assert s["attempts"]==1 and s["points"]==66
+
+@pytest.mark.parametrize("p,target_name", [("P03","T20"),("P04","T19"),("P05","T18")])
+def test_fixed_triple_completion(p,target_name):
+    c,s=initial(p)
+    for _ in range(100):s=dart(p,c,s,target_name)
+    assert s["done"] and s["hits"]==100 and s["throws"]==100
