@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import Field
 from live import Model, NewMatch, Score, Action, encode, digest, state_from
 from x01 import Rules, MatchRules, RuleError, start_match, play_darts, play_total
+from modes import GAMES, replay as replay_mode
 
 MIGRATION=(
  "ALTER TABLE matches ADD COLUMN source TEXT NOT NULL DEFAULT 'live'",
@@ -124,21 +125,21 @@ def safe_cell(v):
 def csv_export(records):
     buf=io.StringIO(newline="")
     w=csv.writer(buf)
-    w.writerow(["schema_version","match_id","source","played_at_utc","status","starting_score","in_rule","out_rule","player","leg","visit_id","mode","raw","credited","dart_count","darts","bust","checkout","checkout_attempts","summary_result","legs_won","legs_lost"])
+    w.writerow(["schema_version","match_id","source","played_at_utc","status","starting_score","in_rule","out_rule","player","leg","visit_id","mode","raw","credited","dart_count","darts","bust","checkout","checkout_attempts","summary_result","legs_won","legs_lost","mode_score_changes","mode_targets","mode_target_hits"])
     for m in records:
         rules=(m["rules"] or {}).get("x01",{})
         prefix=[1,m["id"],m["source"],m["played_at"],m["status"],m["game_mode"],rules.get("in_rule"),rules.get("out_rule")]
         if m["summary"] is not None:
             s=m["summary"]
-            w.writerow([safe_cell(x) for x in prefix+[m["names"][0],None,None,"summary",None,s["points"],s["darts"],None,None,None,None,s["result"],s["legs_won"],s["legs_lost"]]])
+            w.writerow([safe_cell(x) for x in prefix+[m["names"][0],None,None,"summary",None,s["points"],s["darts"],None,None,None,None,s["result"],s["legs_won"],s["legs_lost"],None,None,None]])
         elif not any(v["undone_at"] is None for v in m["visits"]):
-            w.writerow([safe_cell(x) for x in prefix+[None]*14])
+            w.writerow([safe_cell(x) for x in prefix+[None]*17])
         else:
             for v in m["visits"]:
                 if v["undone_at"] is not None:continue
                 d=v["result"]["visit"]
                 w.writerow([safe_cell(x) for x in prefix+[m["names"][v["player"]],v["leg"]+1,v["id"],d["source"],d["raw_score"],d["credited"],d["dart_count"],
-                    " ".join(d["darts"]) if d["darts"] is not None else None,d["bust"],d["checkout"],d["checkout_attempts"],None,None,None]])
+                    " ".join(d["darts"]) if d["darts"] is not None else None,d["bust"],d["checkout"],d["checkout_attempts"],None,None,None,encode(d["score_changes"]) if "score_changes" in d else None,encode(d["targets"]) if d.get("targets") is not None else None,encode(d["target_hits"]) if d.get("target_hits") is not None else None]])
     return buf.getvalue()
 
 def install(site,db,require,csrf_check):
@@ -164,9 +165,10 @@ def install(site,db,require,csrf_check):
     @site.get("/api/history")
     def listing(request:Request,q:str=Query("",max_length=100),status:Literal["active","completed","abandoned"]|None=None,
             source:Literal["live","manual_detail","manual_summary"]|None=None,start:int|None=None,
-            after:int|None=None,before:int|None=None,page:int=Query(1,ge=1,le=1000000),limit:int=Query(25,ge=1,le=100)):
+            after:int|None=None,before:int|None=None,game:Literal["cricket","cutthroat","count_up","clock"]|None=None,page:int=Query(1,ge=1,le=1000000),limit:int=Query(25,ge=1,le=100)):
         a=require(request)
         where,vals=criteria(a["id"],q,status,source,start,after,before)
+        if game is not None:where+=" AND game_mode=?";vals.append(game)
         with db() as c:
             c.execute("BEGIN")
             total=c.execute("SELECT count(*) FROM matches WHERE "+where,vals).fetchone()[0]
@@ -248,8 +250,14 @@ def install(site,db,require,csrf_check):
                 if not any(v["id"]==body.visit_id for v in records):raise HTTPException(404,"Active visit not found")
                 inputs=[body.visit if v["id"]==body.visit_id else VisitInput(player=v["player"],**json.loads(v["input_json"])) for v in records]
                 if any(v.player!=r["player"] for v,r in zip(inputs,records)):raise HTTPException(422,"Correction cannot reassign a player")
-                state,rows=replay(state_from(row["state_json"]).rules,inputs)
-                if state.winner is None:raise HTTPException(422,"Corrected match must still be completed")
+                if row["game_mode"] in GAMES:
+                    state,rows=replay_mode(json.loads(row["state_json"])["rules"],inputs)
+                    if not state["done"]:raise HTTPException(422,"Corrected match must still be completed")
+                    final_state=state
+                else:
+                    state,rows=replay(state_from(row["state_json"]).rules,inputs)
+                    if state.winner is None:raise HTTPException(422,"Corrected match must still be completed")
+                    final_state=asdict(state)
                 before=[];after=[]
                 for r,v in zip(records,rows):
                     original=visit_record(r)
@@ -260,7 +268,7 @@ def install(site,db,require,csrf_check):
                         before.append(original);after.append(updated)
                         c.execute("UPDATE visits SET leg=?,set_number=?,before_json=?,input_json=?,result_json=? WHERE id=?",
                                   (v["leg"],v["set_number"],encode(v["before"]),encode(v["input"]),encode(v["result"]),r["id"]))
-                c.execute("UPDATE matches SET state_json=?,revision=?,updated_at=? WHERE id=?",(encode(asdict(state)),rev,now,mid))
+                c.execute("UPDATE matches SET state_json=?,revision=?,updated_at=? WHERE id=?",(encode(final_state),rev,now,mid))
             if encode(before)==encode(after):raise HTTPException(422,"No changes")
             c.execute("INSERT INTO corrections(match_id,actor_id,revision,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?)",
                       (mid,a["id"],rev,reason,encode(before),encode(after),now))
