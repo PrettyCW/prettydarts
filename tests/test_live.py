@@ -108,7 +108,7 @@ def test_migration_preserves_existing_accounts(tmp_path):
         db.execute("INSERT INTO accounts(username,password_hash,display_name,created_at) VALUES('legacy','hash','Legacy',0)")
         db.execute("INSERT INTO matches(owner_id,game_mode,created_at) VALUES(1,'501',0)")
     with client(path) as c:
-        assert c.get("/health").json()["schema"]==5
+        assert c.get("/health").json()["schema"]==6
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT username FROM accounts").fetchone()[0]=="legacy"
         assert db.execute("SELECT status FROM matches").fetchone()[0]=="legacy"
