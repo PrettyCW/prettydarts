@@ -2,11 +2,12 @@
 import json
 import time
 from fractions import Fraction
+from collections import deque
 from typing import Literal
 from fastapi import HTTPException, Query, Request
 from pydantic import Field
 from live import Model, encode
-from analytics import load
+from analytics import load, iter_records
 from practice import CATALOG, VERSION as DRILL_VERSION, rank_value
 
 MIGRATION=(
@@ -68,26 +69,30 @@ def achievements(c,owner):
     matches=c.execute("SELECT count(*) FROM matches WHERE owner_id=? AND status='completed' AND source IN ('live','manual_detail')",(owner,)).fetchone()[0]
     darts=c.execute("""SELECT COALESCE(SUM(json_extract(v.result_json,'$.visit.dart_count')),0) FROM visits v JOIN matches m ON m.id=v.match_id
         WHERE m.owner_id=? AND m.status='completed' AND m.source IN ('live','manual_detail') AND v.player=0 AND v.undone_at IS NULL""",(owner,)).fetchone()[0]
-    standard=[]
+    n180=n100=0;nine=checkout170=False
+    avgs=[]
     for source in SOURCES:
-        standard.extend(load(c,owner,501,"straight","double",source,""))
-    xvis=[v for m in standard for l in m["legs"] for v in l["visits"]]
-    n180=sum(v["credited"]==180 for v in xvis)
-    n100=sum(v["credited"]>=100 for v in xvis)
-    nine=any(l["winner"]==0 and l["visits"] and all(v["dart_count"] is not None for v in l["visits"])
-             and sum(v["dart_count"] for v in l["visits"])==9 for m in standard for l in m["legs"])
-    checkout170=any(v["checkout"] and v["before"]["remaining"]==170 for v in xvis)
+        samples={"solo":deque(maxlen=50),"competitive":deque(maxlen=50)}
+        for m in iter_records(c,owner,501,"straight","double",source,""):
+            if m["summary"] is not None:continue
+            sample=samples["competitive" if len(m["names"])>1 else "solo"]
+            for l in m["legs"]:
+                v=l["visits"]
+                if v and all(x["dart_count"] is not None for x in v):
+                    count=sum(x["dart_count"] for x in v);points=sum(x["credited"] for x in v)
+                    sample.append((points,count))
+                    nine=nine or (l["winner"]==0 and count==9)
+                for x in v:
+                    n180+=x["credited"]==180;n100+=x["credited"]>=100
+                    checkout170=checkout170 or (x["checkout"] and x["before"]["remaining"]==170)
+        for sample in samples.values():
+            if len(sample)==50:
+                d=sum(x[1] for x in sample)
+                if d:avgs.append(Fraction(3*sum(x[0] for x in sample),d))
     entries=[("first_180","First 180",n180,1),("hundred_180","100 maximums",n180,100),
              ("nine_dart","Nine-dart 501",int(nine),1),("checkout_170","170 checkout",int(checkout170),1),
              ("thousand_tons","1,000 100+ visits",n100,1000),("career_matches","100 career matches",matches,100),
              ("career_darts","100,000 known darts",darts,100000)]
-    # Use highest current qualifying 50-leg average across distinct sources and scopes.
-    avgs=[]
-    for source in SOURCES:
-        records=[m for m in standard if m["source"]==source]
-        for scope in ("solo","competitive"):
-            legs=eligible(records,scope)[-50:]
-            if len(legs)==50:avgs.append(avg(legs))
     best=max(avgs,default=Fraction(0))
     entries.extend((f"avg_{n}",f"{n} average over 50 legs",round(float(best),2),n) for n in range(50,101,10))
     return [dict(id=k,name=name,progress=progress,goal=goal,unlocked=(best>=goal if k.startswith("avg_") else progress>=goal))
