@@ -232,14 +232,15 @@ def install(site,db,require,csrf_check):
         return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,source=source,scope=scope,n=n,metric=metric,verification="self_reported")
 
     @site.get("/api/community/practice")
-    def practice_board(request:Request,drill:str="P03",attempt:int|None=None,page:int=Query(1,ge=1,le=100000)):
+    def practice_board(request:Request,drill:str="P03",attempt:int|None=None,dart_type:Literal["all","unspecified","bar","metal"]="all",page:int=Query(1,ge=1,le=100000)):
         a=require(request);rows=[]
         with db() as c:
             c.execute("BEGIN")
             if attempt is not None:
-                r=c.execute("SELECT drill,config_json,version FROM practice_attempts WHERE owner_id=? AND id=?",(a["id"],attempt)).fetchone()
+                r=c.execute("SELECT drill,config_json,version,dart_type FROM practice_attempts WHERE owner_id=? AND id=?",(a["id"],attempt)).fetchone()
                 if not r:raise HTTPException(404,"Practice attempt not found")
                 drill,config,version=r["drill"],r["config_json"],r["version"]
+                dart_type=r["dart_type"]
             else:
                 from practice import Create,configuration
                 if drill not in CATALOG or drill=="CUSTOM":raise HTTPException(422,"Choose a standard drill or your saved configuration")
@@ -249,11 +250,11 @@ def install(site,db,require,csrf_check):
             for r in candidates(c,a["id"],True):
                 best=None;count=0
                 for p in c.execute("""SELECT state_json FROM practice_attempts WHERE owner_id=? AND drill=? AND version=?
-                   AND config_json=? AND status='completed'""",(r["id"],drill,version,config)):
+                   AND config_json=? AND (?='all' OR dart_type=?) AND status='completed'""",(r["id"],drill,version,config,dart_type,dart_type)):
                     s=json.loads(p["state_json"])
                     value,direction,label=rank_value(drill,conf,s)
                     count+=1
                     if best is None or (value<best if direction=="min" else value>best):best=value
                 if best is not None:rows.append(dict(**identity(r),value=best,attempts=count,_value=best))
         rows=rank(rows,direction=="max")
-        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,drill=drill,config=conf,version=version,label=label,direction=direction,verification="self_reported")
+        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,drill=drill,dart_type=dart_type,config=conf,version=version,label=label,direction=direction,verification="self_reported")
