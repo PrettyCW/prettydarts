@@ -190,6 +190,15 @@ def install(site,db,require,csrf_check):
             rows=[identity(r) for r in c.execute("SELECT id,username,display_name FROM accounts WHERE "+where+" ORDER BY id LIMIT 25 OFFSET ?",args+((page-1)*25,))]
         return dict(items=rows,total=total,page=page)
 
+    @site.get("/api/community/invite-target/{target}")
+    def invite_target(request:Request,target:int):
+        a=require(request)
+        with db() as c:
+            c.execute("BEGIN")
+            if target==a["id"] or not c.execute("SELECT public_profile FROM accounts WHERE id=?",(a["id"],)).fetchone()[0]:
+                raise HTTPException(409,"Enable your public profile before inviting another account")
+            return identity(visible(c,a["id"],target))
+
     @site.get("/api/community/players/{target}")
     def profile(request:Request,target:int,source:Literal["live","manual_detail"]="live",scope:Literal["solo","competitive"]="competitive",
                 dart_type:Literal["all","unspecified","bar","metal"]="all",n:int=50):

@@ -8,16 +8,16 @@ const equipment=[["all","All darts"],["bar","Bar Darts"],["metal","Metal Darts"]
 const label=(items,k)=>items.find(x=>x[0]===k)?.[1]||k;
 const qs=new URLSearchParams(location.search);
 let prefs={};try{prefs=JSON.parse(localStorage.getItem("prettydarts-stats-"+account))||{}}catch(_){}
-let tab=["overview","graphs","history"].includes(qs.get("tab"))?qs.get("tab"):"overview",game=categories.some(x=>x[0]===qs.get("game"))?qs.get("game"):"all",period=[10,20,50,"career"].includes(prefs.period)?prefs.period:10,dartType=equipment.some(x=>x[0]===qs.get("dart_type"))?qs.get("dart_type"):equipment.some(x=>x[0]===prefs.dartType)?prefs.dartType:"all",drill=qs.get("drill")||"P02",attempt=Number(qs.get("attempt"))||null,detail=qs.get("id")?{id:Number(qs.get("id")),kind:qs.get("kind")==="practice"?"practice":"match"}:null,rounds=10,ring="any",seq=0,x01Filters=null,catalogPromise=null;
+let tab=["overview","graphs","history"].includes(qs.get("tab"))?qs.get("tab"):"overview",game=categories.some(x=>x[0]===qs.get("game"))?qs.get("game"):"all",period=[10,20,50,"career"].includes(prefs.period)?prefs.period:10,dartType=equipment.some(x=>x[0]===qs.get("dart_type"))?qs.get("dart_type"):equipment.some(x=>x[0]===prefs.dartType)?prefs.dartType:"all",drill=qs.get("drill")||"P02",attempt=Number(qs.get("attempt"))||null,detail=qs.get("id")?{id:Number(qs.get("id")),kind:qs.get("kind")==="practice"?"practice":"match"}:null,rounds=10,ring="any",seq=0,x01Filters=null,catalogPromise=null,chartGroup="averages";
 const x01Period=()=>x01Filters?(x01Filters.period==="lifetime"?"career":x01Filters.period==="last"?Number(x01Filters.n):null):period;
 function rememberX01(filters){
- x01Filters={...filters};
+ x01Filters={...filters};dartType=filters.dart_type||dartType;save();
  root.querySelectorAll('[data-group="period"]').forEach(b=>{
    const selected=String(x01Period())===b.dataset.value;
    b.classList.toggle("selected",selected);b.setAttribute("aria-pressed",String(selected));
  });
 }
-const x01Selection=()=>({period,n:period==="career"?50:period,dartType,filters:x01Filters,onFilters:rememberX01});
+const x01Selection=()=>({period,n:period==="career"?50:period,dartType,filters:x01Filters,onFilters:rememberX01,chartGroup,onChartGroup:g=>{chartGroup=g},openGraphs:g=>{chartGroup=g;tab="graphs";render()}});
 function catalogOnce(){if(!catalogPromise)catalogPromise=get("/api/practice/catalog").catch(e=>{catalogPromise=null;throw e});return catalogPromise}
 const panel=(title,body)=>'<section class="panel setup"><h2>'+esc(title)+'</h2>'+body+'</section>';
 const buttons=(group,items,current)=>'<div class="quick-choices" role="group" aria-label="'+esc(group)+'">'+items.map(([v,l])=>'<button type="button" data-group="'+group+'" data-value="'+esc(v)+'" aria-pressed="'+(v===current)+'" class="'+(v===current?"selected":"")+'">'+esc(l)+'</button>').join("")+'</div>';
@@ -61,8 +61,8 @@ function practiceReport(d,chooser=""){
    '<p class="muted">Coverage: '+selected.exact_darts+' / '+selected.darts+' individual darts recorded · '+selected.target_throws+' known target throws · '+selected.attempts+' completed checkout attempts. Unknown rates are —.</p>'+
    (best?'<div class="match-row"><div>Personal best · '+esc(date(best.played_at))+' · '+esc(label(equipment,best.dart_type))+'</div><button data-view="'+best.id+'" data-kind="practice">View</button></div>':"")+
    (choices.length>1?'<details class="advanced"><summary>Drill configurations</summary>'+choices.map(c=>'<div class="match-row"><div>'+esc(configLabel(c.config))+' · v'+c.version+' · '+c.sessions+' sessions</div><button type="button" data-group="configuration" data-value="'+c.attempt+'" '+(c.attempt===d.selected_attempt?'disabled':'')+'>Select</button></div>').join("")+(d.more_configurations?'<p class="muted">Latest 100 configurations. Older sessions remain accessible through History.</p>':"")+'</details>':""));
- h+=chooser;
  h+=goalPanel(d);
+ h+=chooser;
  const recentTable=items=>'<div class="table-scroll"><table><thead><tr><th>Date</th><th>Result</th><th>'+esc(metric)+'</th><th>Recorded darts</th><th></th></tr></thead><tbody>'+items.map(x=>'<tr><td>'+esc(date(x.played_at))+' · '+esc(label(equipment,x.dart_type))+'</td><td>'+fmt(x.record_value)+'</td><td>'+fmt(d.metric==="mean_score"?x.metrics.score:d.metric==="darts_per_session"?x.metrics.throws:x.metrics[d.metric])+'</td><td>'+x.metrics.exact_darts+' / '+x.metrics.throws+'</td><td><button data-view="'+x.id+'" data-kind="practice">View</button></td></tr>').join("")+'</tbody></table></div>';
  const records=[...d.recent].reverse();
  const recent=panel("Recent practice results",records.length?recentTable(records.slice(0,10))+(records.length>10?'<details class="advanced"><summary>More recent results ('+(records.length-10)+')</summary>'+recentTable(records.slice(10))+'</details>':""):'<p class="muted">No completed comparable sessions yet.</p>');
@@ -110,7 +110,7 @@ async function render(){
         const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n,career:period==="career"});if(current!==seq)return;practiceData=p;h+=practiceReport(p);if(tab==="graphs")h+='<p class="muted">Count Up match statistics remain separate in Overview.</p>';
       }
     }
-    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');if(game==="all")h+='<p><a href="'+esc(base)+'/more">Player profiles and comparisons</a> · <a href="'+esc(base)+'/more?tab=linked">Linked matches</a></p>';out.innerHTML=game==="all"?recent+h:h+recent;if(practiceData)drawPractice(out,practiceData);
+    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');if(game==="all")h+='<div class="quick-choices"><a class="btn-link" href="'+esc(base)+'/more?tab=players">Find players</a><a class="btn-link" href="'+esc(base)+'/more?tab=linked">Invitations and linked matches</a></div>';out.innerHTML=game==="all"?recent+h:h+recent;if(practiceData)drawPractice(out,practiceData);
  }catch(e){if(current===seq)out.textContent=e.message}
 }
 root.addEventListener("submit",e=>{if(e.target.id!=="practice-goal")return;e.preventDefault();const value=Number(new FormData(e.target).get("target"));if(Number.isFinite(value)&&e.target.checkValidity())updateGoal(value)});
@@ -120,7 +120,7 @@ root.addEventListener("click",e=>{
  if(b.hasAttribute("data-view")){detail={id:Number(b.dataset.view),kind:b.dataset.kind};tab="history";render();return}
  if(b.hasAttribute("data-apply")){rounds=Math.min(99,Math.max(1,Number(root.querySelector("#hub-rounds")?.value)||10));ring=root.querySelector("#hub-ring")?.value||"any";render();return}
  const group=b.dataset.group,value=b.dataset.value;if(!group)return;
- if(group==="view")tab=value;else if(group==="game"){game=value;attempt=null}else if(group==="period"){period=value==="career"?"career":Number(value);if(game==="x01"&&x01Filters){x01Filters={...x01Filters,period:period==="career"?"lifetime":"last",n:period==="career"?50:period}}}else if(group==="equipment"){dartType=value;attempt=null}else if(group==="drill"){drill=value;attempt=null}else if(group==="configuration"){attempt=Number(value)}
+ if(group==="view")tab=value;else if(group==="game"){game=value;attempt=null}else if(group==="period"){period=value==="career"?"career":Number(value);if(game==="x01"&&x01Filters){x01Filters={...x01Filters,period:period==="career"?"lifetime":"last",n:period==="career"?50:period}}}else if(group==="equipment"){dartType=value;attempt=null;if(x01Filters)x01Filters={...x01Filters,dart_type:value}}else if(group==="drill"){drill=value;attempt=null}else if(group==="configuration"){attempt=Number(value)}
  detail=null;render();
 });
 render();

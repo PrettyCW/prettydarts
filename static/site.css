@@ -40,3 +40,13 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
 .dartboard-selection{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .dartboard-selection [aria-pressed=true]{border-color:var(--pink);color:var(--pink)}
 .dartboard-selection p{font-weight:650;margin:0}
+
+/* Compact common controls; advanced options stay accessible without visual clutter. */
+.x01-equipment{margin-bottom:10px}
+.stats-detail summary,.competition-options summary,.community-secondary summary{font-weight:650;cursor:pointer}
+.stats-detail[open] summary,.competition-options[open] summary{margin-bottom:12px}
+.community-secondary{margin-bottom:16px}
+.community-secondary .community-nav{margin:8px 0 0}
+.invite-summary{border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0}
+.btn-link{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:9px;padding:9px 12px;color:var(--pink);min-height:40px}
+@media(max-width:520px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat-tile{padding:12px;min-width:0}.stat-value{font-size:23px;overflow-wrap:anywhere;margin:7px 0 4px}.stat-tile .eyebrow{overflow-wrap:anywhere}.quick-choices button,.community-nav button{min-height:42px}.stats-detail{padding:12px}.community-nav{gap:6px}}

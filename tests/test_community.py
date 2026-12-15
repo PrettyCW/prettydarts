@@ -171,3 +171,17 @@ def test_profile_two_real_accounts_not_inferred_head_to_head(tmp_path):
         assert a.get(C+f"/players/{uid(b)}").status_code==404
         assert social(b,hb,uid(a),"block").status_code==200
         assert b.get(q).status_code==404
+
+
+def test_invite_target_minimal_authorized_identity(tmp_path):
+    with client(tmp_path/"db") as a,client(tmp_path/"db") as b:
+        register(a);register(b,"invitepeer");h,hb=headers(a),headers(b)
+        path=C+f"/invite-target/{uid(b)}"
+        assert a.get(path).status_code==409
+        privacy(a,h,True,False)
+        assert a.get(path).status_code==404
+        privacy(b,hb,True,False)
+        assert a.get(path).json()==dict(id=uid(b),username="invitepeer",display_name="invitepeer")
+        assert a.get(C+f"/invite-target/{uid(a)}").status_code==409
+        assert social(b,hb,uid(a),"block").status_code==200
+        assert a.get(path).status_code==404
