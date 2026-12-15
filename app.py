@@ -21,6 +21,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from live import MIGRATION, install as install_live
 import linked
 import seasons
+import competitions
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
@@ -128,7 +129,11 @@ def create_app(db_path=None, base_path=None, secure=None):
             if version==7:
                 for sql in seasons.MIGRATION:c.execute(sql)
                 c.execute("PRAGMA user_version=8")
-            elif version != 8:
+                version=8
+            if version==8:
+                for sql in competitions.MIGRATION:c.execute(sql)
+                c.execute("PRAGMA user_version=9")
+            elif version != 9:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -329,6 +334,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_community(site, db, require, csrf_check)
     linked.install(site, db, require, csrf_check)
     seasons.install(site, db, require, csrf_check)
+    competitions.install(site, db, require, csrf_check)
     install_activity(site, db, require)
 
     @site.get("/play")

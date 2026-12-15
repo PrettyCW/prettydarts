@@ -590,6 +590,10 @@ def test_linked_match_review_mobile(tmp_path,engine):
             b.get_by_role("button",name="Competitive seasons",exact=True).click()
             expect(b.get_by_text("Competitive rating policy awaiting approval.",exact=True)).to_be_visible()
             expect(b.get_by_text("No seasons defined.",exact=True)).to_be_visible()
+            b.get_by_role("button",name="Back to linked matches").click()
+            b.get_by_role("button",name="Tournaments and leagues",exact=True).click()
+            expect(b.get_by_text("Competition rules awaiting approval.",exact=True)).to_be_visible()
+            expect(b.get_by_text("No competition invitations.",exact=True)).to_be_visible()
             no_overflow(b)
             assert not errors,errors
         browser.close()

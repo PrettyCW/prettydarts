@@ -19,5 +19,5 @@ def test_off_volume_snapshot_round_trip(tmp_path):
     key=snapshot(store,"backup",db,"2026-12-14")
     restored=tmp_path/"restore.sqlite3";restored.write_bytes(store.objects[key])
     with sqlite3.connect(restored) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0]==8
+        assert c.execute("PRAGMA user_version").fetchone()[0]==9
         assert c.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
