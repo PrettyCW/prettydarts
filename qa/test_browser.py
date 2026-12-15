@@ -278,3 +278,50 @@ def test_unified_mobile_count_up_history(tmp_path,engine):
             assert not errors,errors
             print(f"QA {engine} 390px: 10-round Count Up practice -> unified detail, stats, history; date input bounds verified",flush=True)
         browser.close()
+
+@pytest.mark.parametrize("engine",["chromium","webkit"])
+def test_interactive_analytics_graphs(tmp_path,engine):
+    with sync_playwright() as pw:
+        browser=getattr(pw,engine).launch(**({"args":["--no-sandbox"]} if engine=="chromium" else {}))
+        page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+        errors=[];requests=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.on("request",lambda r:requests.append(r.url))
+        with server(tmp_path/"charts.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("graphqa")
+            page.locator('[name=display_name]').fill("Graph QA")
+            page.locator('[name=password]').fill("a")
+            page.get_by_role("button",name="Register",exact=True).click()
+            page.goto(base+"/stats?game=x01&tab=graphs")
+            expect(page.get_by_text("Advanced X01 filters",exact=True)).to_be_visible()
+            csrf=page.locator("#stats-hub").get_attribute("data-csrf")
+            headers={"X-CSRF-Token":csrf}
+            for i,darts in enumerate([["D20"],["MISS","D20"]]):
+                r=page.request.post(base+"/api/matches",headers=headers,data={"key":f"chart-create-{i:08}","start":40,"dart_type":"bar"})
+                assert r.status==201,r.text()
+                m=r.json()
+                r=page.request.post(base+f"/api/matches/{m['id']}/visits",headers=headers,data={"key":f"chart-visit-{i:08}","revision":0,"player":0,"mode":"dart","darts":darts})
+                assert r.status==200,r.text()
+            page.get_by_text("Advanced X01 filters",exact=True).click()
+            page.locator("#stats-filter [name=start]").fill("40")
+            page.locator("#stats-filter button").click()
+            expect(page.locator("#graph-0 .chart-values")).to_contain_text("Career 80")
+            expect(page.locator("#graph-0 .chart-values")).to_contain_text("Individual 60")
+            no_overflow(page)
+            before=len(requests)
+            slider=page.locator("#graph-0 input[type=range]")
+            slider.fill("0")
+            expect(page.locator("#graph-0 .chart-values")).to_contain_text("Individual 120")
+            page.locator('[data-chart-group="scoring"]').click()
+            expect(page.get_by_role("img",name="Visits",exact=True)).to_be_visible()
+            expect(page.get_by_role("heading",name="Scoring consistency · rolling 10")).to_be_visible()
+            no_overflow(page)
+            page.locator('[data-chart-group="finishing"]').click()
+            expect(page.get_by_role("heading",name="Checkout success · rolling 10")).to_be_visible()
+            expect(page.get_by_role("img",name="Known checkouts",exact=True)).to_be_visible()
+            no_overflow(page)
+            assert len(requests)==before
+            assert not errors,errors
+            print(f"QA {engine}: weighted career and individual averages, interactive slider, graph categories, no extra network and mobile bounds verified",flush=True)
+        browser.close()
