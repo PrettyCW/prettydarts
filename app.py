@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from live import MIGRATION, install as install_live
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
+from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -86,7 +87,12 @@ def create_app(db_path=None, base_path=None, secure=None):
                 for sql in HISTORY_MIGRATION:
                     c.execute(sql)
                 c.execute("PRAGMA user_version=3")
-            elif version != 3:
+                version = 3
+            if version == 3:
+                for sql in PRACTICE_MIGRATION:
+                    c.execute(sql)
+                c.execute("PRAGMA user_version=4")
+            elif version != 4:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -187,7 +193,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     def home(request: Request):
         a = session(request)
         body = f'<p>Welcome, {escape(a["display_name"])}.</p>' if a else '<p>Track your darts, practice and progress.</p>'
-        return page("Home", body + f'<p><a class="btn-primary" href="{url("/play")}">Play or resume a match</a></p><p class="muted">View your performance in Stats. Practice is upcoming.</p>', a)
+        return page("Home", body + f'<p><a class="btn-primary" href="{url("/play")}">Play or resume a match</a></p><p class="muted">View your performance in Stats or start a drill in Practice.</p>', a)
 
     @site.get("/register")
     def registration(request: Request):
@@ -279,13 +285,14 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_live(site, db, require, csrf_check)
     install_history(site, db, require, csrf_check)
     install_analytics(site, db, require)
+    install_practice(site, db, require, csrf_check)
 
     @site.get("/play")
     def play(request: Request):
         a = session(request)
         if not a:
             return redirect("/login")
-        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/play.js")}" defer></script>'
+        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
         return page("Play",body,a)
 
     @site.get("/history")
@@ -303,6 +310,14 @@ def create_app(db_path=None, base_path=None, secure=None):
             return redirect("/login")
         return page("Stats",f'<div id="stats" data-base="{url("")}"></div><script src="{url("/static/stats.js")}" defer></script>',a)
 
+    @site.get("/practice")
+    def practice(request: Request):
+        a=session(request)
+        if not a:
+            return redirect("/login")
+        body=f'<div id="practice" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
+        return page("Practice",body,a)
+
     def placeholder(title):
         def endpoint(request: Request):
             a = session(request)
@@ -314,7 +329,7 @@ def create_app(db_path=None, base_path=None, secure=None):
             return page(title, content, a)
         return endpoint
 
-    for name in ("Practice","More"):
+    for name in ("More",):
         site.add_api_route("/"+name.lower(), placeholder(name), methods=["GET"], name=name.lower())
 
     @root.middleware("http")
