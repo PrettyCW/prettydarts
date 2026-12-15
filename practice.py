@@ -1,5 +1,5 @@
 """Versioned practice rules and owner-scoped persistent drill sessions."""
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import asdict
 from functools import lru_cache
 import hashlib
@@ -288,7 +288,7 @@ def install(site,db,require,csrf_check):
                     status=row["status"],revision=row["revision"],created_at=row["created_at"],completed_at=row["completed_at"],
                     duration_seconds=max(0,(row["completed_at"] or row["updated_at"])-row["created_at"]),
                     metrics=metrics(p,c,s),record_value=value,record_direction=direction,record_label=label)
-    def snapshot(c,row,full=False):
+    def snapshot(c,row,full=False,compact=False):
         m=meta(row);p=m["drill"];conf=m["config"];s=json.loads(row["state_json"])
         m["state"]={k:v for k,v in s.items() if k not in ("rolling_buffer","rolling_n","rolling_sum","rolling_sq")};m["target"]=target(p,conf,m["seed"],s);m["limit"]=limit(p,conf)
         size=min(3-s["visit_darts"],m["limit"]-s["throws"]) if p in BATCHABLE and not s["done"] and row["status"]=="active" else 0
@@ -296,7 +296,7 @@ def install(site,db,require,csrf_check):
         m["aggregate_count"]=aggregate_count(p,conf,s)
         m["checkout_routes"]=checkout_routes(Rules(s["start"]),LegState(s["left"],True),limit=3,max_darts=3-len(s["pending"])) if "left" in s and not s["done"] else []
         query="SELECT * FROM practice_events WHERE attempt_id=? AND undone_at IS NULL ORDER BY id"
-        if not full:query="SELECT * FROM ("+query+" DESC LIMIT 3) ORDER BY id"
+        if not full:query="SELECT * FROM ("+query+(" DESC LIMIT 3" if compact else " DESC LIMIT 12")+") ORDER BY id"
         m["events"]=[dict(id=e["id"],created_at=e["created_at"],**json.loads(e["observation_json"])) for e in c.execute(query,(row["id"],))]
         return m
 
@@ -345,10 +345,12 @@ def install(site,db,require,csrf_check):
         with db() as c:
             c.execute("BEGIN");row=own(c,a["id"],aid)
             rows=c.execute("""SELECT * FROM practice_attempts WHERE owner_id=? AND drill=? AND version=? AND config_json=? AND status='completed' ORDER BY completed_at,id""",
-                           (a["id"],row["drill"],row["version"],row["config_json"])).fetchall()
-            items=[meta(r) for r in rows]
-            best=(min if items and items[0]["record_direction"]=="min" else max)(items,key=lambda x:x["record_value"]) if items else None
-            return dict(completed=len(items),best=best,recent=items[-50:])
+                           (a["id"],row["drill"],row["version"],row["config_json"]))
+            recent=deque(maxlen=50);best=None;count=0
+            for r in rows:
+                item=meta(r);count+=1;recent.append(item)
+                if best is None or (item["record_value"]<best["record_value"] if item["record_direction"]=="min" else item["record_value"]>best["record_value"]):best=item
+            return dict(completed=count,best=best,recent=list(recent))
 
     def mutate(request,aid,body,kind):
         a=check(request);h=digest(dict(kind=kind,body=body.model_dump()))
@@ -390,7 +392,7 @@ def install(site,db,require,csrf_check):
             c.execute("UPDATE practice_attempts SET state_json=?,revision=?,status=?,updated_at=?,completed_at=? WHERE id=?",
                       (encode(s),rev,status,now,now if status=="completed" else None,aid))
             c.execute("INSERT INTO practice_actions VALUES(?,?,?)",(aid,body.key,h))
-            return snapshot(c,own(c,a["id"],aid))
+            return snapshot(c,own(c,a["id"],aid),compact=kind in ("throw","batch"))
 
     @site.post("/api/practice/attempts/{aid}/throw")
     def throw(request:Request,aid:int,body:Throw):return mutate(request,aid,body,"throw")
