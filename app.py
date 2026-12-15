@@ -1,5 +1,6 @@
 """PrettyDarts v0.1.0 foundation."""
 import hashlib
+import json
 import hmac
 import os
 import re
@@ -133,7 +134,22 @@ def create_app(db_path=None, base_path=None, secure=None):
             if version==8:
                 for sql in competitions.MIGRATION:c.execute(sql)
                 c.execute("PRAGMA user_version=9")
-            elif version != 9:
+                version=9
+            if version==9:
+                c.execute("CREATE INDEX mode_career_order ON matches(owner_id,game_mode,status,rule_version,coalesce(played_at,created_at),id)")
+                c.execute("CREATE INDEX ranked_match_scope ON matches(owner_id,game_mode,status,source,rule_version)")
+                c.execute("CREATE INDEX ranked_practice_scope ON practice_attempts(owner_id,drill,version,status,config_json,dart_type)")
+                c.execute("CREATE INDEX linked_pair_scope ON linked_matches(host_id,guest_id,consent,disputed,match_id)")
+                c.execute("CREATE INDEX competition_member_account ON competition_members(account_id,competition_id)")
+                c.execute("CREATE INDEX competition_fixture_a ON competition_fixtures(competition_id,slot_a,id)")
+                c.execute("CREATE INDEX competition_fixture_b ON competition_fixtures(competition_id,slot_b,id)")
+                c.execute("CREATE INDEX rating_history_host ON rating_settlements(season_id,generation,host_id,sequence DESC)")
+                c.execute("CREATE INDEX rating_history_guest ON rating_settlements(season_id,generation,guest_id,sequence DESC)")
+                c.execute("CREATE INDEX season_standing_rank ON season_standings(season_id,generation,rating DESC,account_id)")
+                c.execute("CREATE INDEX competition_standing_rank ON competition_standings(competition_id,generation,placement,account_id)")
+                c.execute("CREATE INDEX public_account_order ON accounts(public_profile,id)")
+                c.execute("PRAGMA user_version=10")
+            elif version != 10:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -228,7 +244,17 @@ def create_app(db_path=None, base_path=None, secure=None):
     def health():
         with db() as c:
             version = c.execute("PRAGMA user_version").fetchone()[0]
-        return {"status": "ok", "version": "0.1.0", "schema": version}
+        result={"status":"ok","version":"0.1.0","schema":version}
+        # Backup degradation is distinct from HTTP liveness; no paths, keys or credentials.
+        marker=os.getenv("PRETTYDARTS_BACKUP_STATUS")
+        if marker:
+            try:
+                state=json.loads(Path(marker).read_text())
+                last=state.get("last_success")
+                result["backup"]={"status":state["status"],"last_success":last,"stale":last is None or int(time.time())-last>86400+3600}
+            except (OSError,ValueError,KeyError,TypeError):
+                result["backup"]={"status":"unknown","last_success":None,"stale":True}
+        return result
 
     if prefix:
         site.add_api_route("/health", health, methods=["GET"])

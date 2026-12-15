@@ -54,7 +54,7 @@ def main():
             if proc.poll() is not None:raise RuntimeError("QA HTTP process exited")
             try:
                 status,raw,_=request("GET","/health")
-                if status==200 and json.loads(raw)["schema"]==9:break
+                if status==200 and json.loads(raw)["schema"]==10:break
             except OSError:time.sleep(.2)
         else:raise RuntimeError("QA HTTP health unavailable")
         assert request("GET",prefix+"/health")[0]==200

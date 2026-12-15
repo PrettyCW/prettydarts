@@ -1,6 +1,7 @@
 """Versioned non-X01 local match rules and persistence."""
 import json
 import time
+from collections import deque
 from typing import Literal
 from fastapi import HTTPException, Query, Request
 from pydantic import Field
@@ -131,23 +132,47 @@ def replay(rules,inputs):
 def ratio(n,d,m=1):
     return round(n*m/d,2) if d else None
 
+class ModeTotals:
+    """Sufficient integer facts; no full career-state collection."""
+    def __init__(self):
+        self.g=None;self.count=self.comp=self.wins=self.draws=0
+        self.darts=self.visits=self.exact=self.points=self.effective=self.raw=self.penalties=self.hits=0
+        self.best_score=self.best_clock=None
+    def add(self,s):
+        self.g=s["rules"]["game"];p=s["players"][0];self.count+=1
+        if s["rules"]["players"]>1:
+            self.comp+=1;self.wins+=int(s["winners"]==[0]);self.draws+=int(0 in s["winners"] and len(s["winners"])>1)
+        self.darts+=p["darts"];self.visits+=p["visits"];self.exact+=p["exact_darts"]
+        if self.g!="clock":self.points+=p["score"]
+        if self.g=="count_up":self.best_score=p["score"] if self.best_score is None else max(self.best_score,p["score"])
+        if self.g in ("cricket","cutthroat"):self.effective+=p["marks_effective"];self.raw+=p["marks_hit"]
+        if self.g=="cutthroat":self.penalties+=p["penalties_given"]
+        if self.g=="clock":
+            self.hits+=p["target_hits"]
+            if 0 in s["winners"]:self.best_clock=p["darts"] if self.best_clock is None else min(self.best_clock,p["darts"])
+    def result(self):
+        g=self.g
+        return dict(matches=self.count,competitive_matches=self.comp,wins=self.wins,draws=self.draws,losses=self.comp-self.wins-self.draws,
+            win_pct=ratio(self.wins,self.comp,100),darts=self.darts,visits=self.visits,exact_darts=self.exact,
+            average=ratio(self.points,self.darts,3) if g=="count_up" else None,best_score=self.best_score,
+            marks_per_round=ratio(self.effective,self.darts,3) if g in ("cricket","cutthroat") else None,
+            raw_marks_per_round=ratio(self.raw,self.darts,3) if g in ("cricket","cutthroat") else None,
+            points=self.points if g!="clock" else None,penalties_given=self.penalties if g=="cutthroat" else None,
+            target_pct=ratio(self.hits,self.darts,100) if g=="clock" else None,best_clock_darts=self.best_clock)
+
 def aggregate(states):
-    count=len(states);ps=[s["players"][0] for s in states]
-    comp=[s for s in states if s["rules"]["players"]>1]
-    wins=sum(s["winners"]==[0] for s in comp)
-    draws=sum(0 in s["winners"] and len(s["winners"])>1 for s in comp)
-    darts=sum(p["darts"] for p in ps);visits=sum(p["visits"] for p in ps)
-    g=states[0]["rules"]["game"] if count else None
-    return dict(matches=count,competitive_matches=len(comp),wins=wins,draws=draws,losses=len(comp)-wins-draws,
-                win_pct=ratio(wins,len(comp),100),darts=darts,visits=visits,exact_darts=sum(p["exact_darts"] for p in ps),
-                average=ratio(sum(p["score"] for p in ps),darts,3) if g=="count_up" else None,
-                best_score=max((p["score"] for p in ps),default=None) if g=="count_up" else None,
-                marks_per_round=ratio(sum(p["marks_effective"] for p in ps),darts,3) if g in ("cricket","cutthroat") else None,
-                raw_marks_per_round=ratio(sum(p["marks_hit"] for p in ps),darts,3) if g in ("cricket","cutthroat") else None,
-                points=sum(p["score"] for p in ps) if g!="clock" else None,
-                penalties_given=sum(p["penalties_given"] for p in ps) if g=="cutthroat" else None,
-                target_pct=ratio(sum(p["target_hits"] for p in ps),darts,100) if g=="clock" else None,
-                best_clock_darts=min((p["darts"] for s,p in zip(states,ps) if g=="clock" and 0 in s["winners"]),default=None))
+    totals=ModeTotals()
+    for s in states:totals.add(s)
+    return totals.result()
+
+def stream_game_stats(rows,game,rounds,ring,n):
+    lifetime=ModeTotals();recent=deque(maxlen=2*n)
+    for row in rows:
+        s=json.loads(row["state_json"])
+        if game=="count_up" and s["rules"]["rounds"]!=rounds or game=="clock" and s["rules"]["ring"]!=ring:continue
+        lifetime.add(s);recent.append(s)
+    items=list(recent)
+    return dict(current=aggregate(items[-n:]),previous=aggregate(items[-2*n:-n]),lifetime=lifetime.result())
 
 def install(site,db,require,csrf_check):
     def check(request):
@@ -232,8 +257,6 @@ def install(site,db,require,csrf_check):
         a=require(request)
         if n not in (5,10,20,50,100,250):raise HTTPException(422,"Invalid window")
         with db() as c:
-            rows=c.execute("SELECT state_json FROM matches WHERE owner_id=? AND game_mode=? AND status='completed' AND rule_version=? AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at),id",(a["id"],game,VERSION,dart_type,dart_type)).fetchall()
-            states=[json.loads(row["state_json"]) for row in rows]
-        states=[s for s in states if (game!="count_up" or s["rules"]["rounds"]==rounds) and (game!="clock" or s["rules"]["ring"]==ring)]
-        return dict(game=game,dart_type=dart_type,version=VERSION,rounds=rounds if game=="count_up" else None,ring=ring if game=="clock" else None,
-                    current=aggregate(states[-n:]),previous=aggregate(states[max(0,len(states)-2*n):max(0,len(states)-n)]),lifetime=aggregate(states))
+            rows=c.execute("SELECT state_json FROM matches WHERE owner_id=? AND game_mode=? AND status='completed' AND rule_version=? AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at),id",(a["id"],game,VERSION,dart_type,dart_type))
+            result=stream_game_stats(rows,game,rounds,ring,n)
+        return dict(game=game,dart_type=dart_type,version=VERSION,rounds=rounds if game=="count_up" else None,ring=ring if game=="clock" else None,**result)

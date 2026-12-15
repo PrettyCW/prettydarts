@@ -42,11 +42,11 @@ class LinkedAction(BaseModel):
     action:Literal["accept","decline","confirm","dispute"]
     dart_type:Literal["unspecified","bar","metal"]="unspecified"
 
-def projection(c,l,m,uid):
+def projection(c,l,m,uid,opponent=None):
     s=json.loads(m["state_json"])
     slot=0 if uid==l["host_id"] else 1
     other=l["guest_id"] if slot==0 else l["host_id"]
-    p=c.execute("SELECT id,display_name,username FROM accounts WHERE id=?",(other,)).fetchone()
+    p=opponent if opponent is not None else c.execute("SELECT id,display_name,username FROM accounts WHERE id=?",(other,)).fetchone()
     return dict(id=m["id"],opponent=dict(p),host=slot==0,slot=slot,status=state(l,m),
                 revision=l["revision"],match_revision=m["revision"],winner=s["winner"],
                 rules=s["rules"],rule_version=m["rule_version"],legs=s["leg_wins"],sets=s["set_wins"],
@@ -69,9 +69,13 @@ def install(site,db,require,csrf_check):
                      WHERE (owner_id=host_id AND target_id=guest_id) OR (owner_id=guest_id AND target_id=host_id))"""
             total=c.execute("SELECT count(*) FROM linked_matches WHERE "+where,(uid,uid)).fetchone()[0]
             items=[]
-            for l in c.execute("SELECT * FROM linked_matches WHERE "+where+" ORDER BY match_id DESC LIMIT 25 OFFSET ?",(uid,uid,(page-1)*25)):
-                m=c.execute("SELECT * FROM matches WHERE id=?",(l["match_id"],)).fetchone()
-                items.append(projection(c,l,m,uid))
+            for r in c.execute("""SELECT l.*,m.id,m.state_json,m.status,m.revision match_revision,
+                m.rule_version,m.dart_type,a.id opponent_id,a.display_name,a.username
+                FROM (SELECT * FROM linked_matches WHERE """+where+""" ORDER BY match_id DESC LIMIT 25 OFFSET ?) l
+                JOIN matches m ON m.id=l.match_id JOIN accounts a ON a.id=CASE WHEN l.host_id=? THEN l.guest_id ELSE l.host_id END
+                ORDER BY l.match_id DESC""",(uid,uid,(page-1)*25,uid)):
+                m=dict(id=r["id"],state_json=r["state_json"],status=r["status"],revision=r["match_revision"],rule_version=r["rule_version"],dart_type=r["dart_type"])
+                items.append(projection(c,r,m,uid,dict(id=r["opponent_id"],display_name=r["display_name"],username=r["username"])))
             return dict(items=items,total=total,page=page)
 
     @site.get("/api/community/linked/{mid}")

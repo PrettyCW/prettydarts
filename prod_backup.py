@@ -1,5 +1,7 @@
 """Production-only backup supervisor. One verified off-volume snapshot per UTC day."""
 import hashlib
+import json
+import secrets
 import os
 import signal
 import sqlite3
@@ -8,7 +10,7 @@ import sys
 import tempfile
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.request import urlopen
 from backup_db import copy_database, verify
@@ -19,7 +21,7 @@ def snapshot(client,bucket,db,day):
         local=Path(tmp)/"snapshot.sqlite3"; restored=Path(tmp)/"restored.sqlite3"
         schema=copy_database(db,local)
         with local.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
-        key=f"prettydarts/daily/{day}-{digest[:16]}.sqlite3"
+        key=f"prettydarts/daily/{day}-{digest[:16]}-{secrets.token_hex(4)}.sqlite3"
         with local.open("rb") as f:
             client.put_object(Bucket=bucket,Key=key,Body=f,ContentType="application/vnd.sqlite3",Metadata={"sha256":digest,"schema":str(schema)})
         body=client.get_object(Bucket=bucket,Key=key)["Body"]
@@ -30,13 +32,48 @@ def snapshot(client,bucket,db,day):
         with closing(sqlite3.connect(restored.as_uri()+"?mode=ro",uri=True)) as c:
             if verify(c)!=schema:raise RuntimeError("Backup schema mismatch")
         print(f"PROD_BACKUP: verified off-volume round trip; {key}; schema {schema}; {local.stat().st_size} bytes",flush=True)
-        # Keep the latest 14 verified daily snapshots (or deployment snapshots).
-        paginator=client.get_paginator("list_objects_v2")
-        entries=[o for page in paginator.paginate(Bucket=bucket,Prefix="prettydarts/daily/") for o in page.get("Contents",[]) if o["Key"].endswith(".sqlite3")]
-        entries.sort(key=lambda o:o["LastModified"],reverse=True)
-        for entry in entries[14:]:
-            if entry["Key"]!=key:client.delete_object(Bucket=bucket,Key=entry["Key"])
+        # Only a round-trip verified object receives a retention marker.
+        import io
+        marker=key+".verified.json"
+        client.put_object(Bucket=bucket,Key=marker,Body=io.BytesIO(json.dumps({"sha256":digest,"schema":schema}).encode()),ContentType="application/json")
+        try:prune_verified(client,bucket,key)
+        except Exception as e:print("PROD_BACKUP: retention cleanup failed ("+type(e).__name__+")",file=sys.stderr,flush=True)
         return key
+
+def prune_verified(client,bucket,current,keep=14):
+    # Older pre-marker backups are preserved; never treat an uploaded candidate as verified.
+    paginator=client.get_paginator("list_objects_v2")
+    marks=[o for page in paginator.paginate(Bucket=bucket,Prefix="prettydarts/daily/") for o in page.get("Contents",[]) if o["Key"].endswith(".sqlite3.verified.json")]
+    marks.sort(key=lambda o:(o["Key"]==current+".verified.json",o["LastModified"],o["Key"]),reverse=True)
+    for entry in marks[keep:]:
+        marker=entry["Key"];key=marker.removesuffix(".verified.json")
+        client.delete_object(Bucket=bucket,Key=marker)
+        client.delete_object(Bucket=bucket,Key=key)
+
+def status_write(path,status,last_success):
+    # Replace atomically; health only exposes this small nonsecret projection.
+    path=Path(path);tmp=path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(status=status,last_success=last_success)))
+    tmp.replace(path)
+
+def retry_delay(failures):
+    return min(3600,300*2**min(max(failures-1,0),4))
+
+def next_day_delay(now):
+    tomorrow=(now+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+    return max(1,(tomorrow-now).total_seconds())
+
+def backup_attempt(client,bucket,db,path,last_success,now=None):
+    now=now or datetime.now(timezone.utc)
+    try:
+        snapshot(client,bucket,db,now.date().isoformat())
+    except Exception as e:
+        status_write(path,"degraded",last_success)
+        print("PROD_BACKUP: backup failed ("+type(e).__name__+")",file=sys.stderr,flush=True)
+        return False,last_success
+    last_success=int(datetime.now(timezone.utc).timestamp())
+    status_write(path,"verified",last_success)
+    return True,last_success
 
 def main():
     import boto3
@@ -49,7 +86,12 @@ def main():
         aws_access_key_id=os.environ["BACKUP_ACCESS_KEY_ID"],aws_secret_access_key=os.environ["BACKUP_SECRET_ACCESS_KEY"],
         config=Config(s3={"addressing_style":"virtual"},connect_timeout=10,read_timeout=30,retries={"max_attempts":2},request_checksum_calculation="when_required",response_checksum_validation="when_required"))
     port=int(os.environ.get("PORT","8080"))
-    proc=subprocess.Popen([sys.executable,"-m","uvicorn","app:app","--host","0.0.0.0","--port",str(port)])
+    marker=db.parent/".prettydarts-backup-status.json"
+    last_success=None
+    try:last_success=json.loads(marker.read_text()).get("last_success")
+    except (OSError,ValueError):pass
+    status_write(marker,"starting",last_success)
+    proc=subprocess.Popen([sys.executable,"-m","uvicorn","app:app","--host","0.0.0.0","--port",str(port)],env=dict(os.environ,PRETTYDARTS_BACKUP_STATUS=str(marker)))
     def stop(*_):
         if proc.poll() is None:proc.terminate()
     signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
@@ -61,13 +103,20 @@ def main():
                     if r.status==200:break
             except OSError:time.sleep(.2)
         else:raise RuntimeError("Server not ready")
-        # Do not continue production startup if its first durable backup fails.
-        snapshot(client,bucket,db,datetime.now(timezone.utc).date().isoformat())
-        while True:
-            try:return proc.wait(timeout=86400)
+        # Startup still requires a newly verified backup; bounded short retries.
+        for i in range(3):
+            ok,last_success=backup_attempt(client,bucket,db,marker,last_success)
+            if ok:break
+            if i==2:raise RuntimeError("Startup backup could not be verified")
+            try:return proc.wait(timeout=5*(i+1))
             except subprocess.TimeoutExpired:pass
-            try:snapshot(client,bucket,db,datetime.now(timezone.utc).date().isoformat())
-            except Exception as e:print("PROD_BACKUP: daily backup failed ("+type(e).__name__+"); will retry next cycle",file=sys.stderr,flush=True)
+        failures=0
+        while True:
+            delay=retry_delay(failures) if failures else next_day_delay(datetime.now(timezone.utc))
+            try:return proc.wait(timeout=delay)
+            except subprocess.TimeoutExpired:pass
+            ok,last_success=backup_attempt(client,bucket,db,marker,last_success)
+            failures=0 if ok else failures+1
     finally:
         if proc.poll() is None:proc.terminate();proc.wait(timeout=15)
 

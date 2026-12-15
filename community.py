@@ -131,6 +131,24 @@ def rank(rows,reverse):
         r["rank"]=position
     return rows
 
+class RankingPage:
+    """Exact global ranks via connection-local SQLite sort, bounded Python page."""
+    def __init__(self,c):
+        self.c=c
+        c.create_collation("EXACT_RATIO",lambda a,b:(Fraction(a)>Fraction(b))-(Fraction(a)<Fraction(b)))
+        c.execute("CREATE TEMP TABLE ranking_page(id INTEGER PRIMARY KEY,value TEXT NOT NULL,payload TEXT NOT NULL)")
+    def add(self,row):
+        value=row.pop("_value")
+        self.c.execute("INSERT INTO ranking_page VALUES(?,?,?)",(row["id"],str(value),encode(row)))
+    def result(self,page,reverse):
+        order="DESC" if reverse else "ASC"
+        total=self.c.execute("SELECT count(*) FROM ranking_page").fetchone()[0]
+        items=[]
+        for r in self.c.execute(f"""SELECT payload,rank() OVER (ORDER BY value COLLATE EXACT_RATIO {order}) position
+                  FROM ranking_page ORDER BY value COLLATE EXACT_RATIO {order},id LIMIT 25 OFFSET ?""",((page-1)*25,)):
+            items.append(dict(**json.loads(r["payload"]),rank=r["position"]))
+        return items,total
+
 def install(site,db,require,csrf_check):
     def check(request):
         a=require(request);csrf_check(request,request.headers.get("x-csrf-token",""),a);return a
@@ -140,11 +158,11 @@ def install(site,db,require,csrf_check):
         row=c.execute("SELECT id,username,display_name,public_profile,leaderboard_opt_in FROM accounts WHERE id=?",(b,)).fetchone()
         if not row or a!=b and (not row["public_profile"] or blocked(c,a,b)):raise HTTPException(404,"Player not found")
         return row
-    def candidates(c,a,ranked=False):
-        return c.execute("""SELECT id,username,display_name,public_profile,leaderboard_opt_in FROM accounts
-          WHERE public_profile=1 AND (?=0 OR leaderboard_opt_in=1)
-          AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner_id=? AND target_id=accounts.id) OR (target_id=? AND owner_id=accounts.id))
-          ORDER BY id""",(int(ranked),a,a)).fetchall()
+    def visibility_sql(ranked=False):
+        return """public_profile=1 """+("AND leaderboard_opt_in=1 " if ranked else "")+"""
+          AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner_id=? AND target_id=accounts.id) OR (target_id=? AND owner_id=accounts.id))"""
+    def candidates(c,a,extra,args):
+        return c.execute("SELECT id,username,display_name FROM accounts WHERE "+visibility_sql(True)+extra+" ORDER BY id",(a,a,*args))
 
     @site.get("/api/community/privacy")
     def privacy(request:Request):
@@ -164,8 +182,13 @@ def install(site,db,require,csrf_check):
     def players(request:Request,q:str=Query("",max_length=50),page:int=Query(1,ge=1,le=100000)):
         a=require(request)
         with db() as c:
-            rows=[identity(r) for r in candidates(c,a["id"]) if q.casefold() in r["username"].casefold() or q.casefold() in r["display_name"].casefold()]
-        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page)
+            c.execute("BEGIN")
+            c.create_function("casefold",1,lambda s:s.casefold(),deterministic=True)
+            where=visibility_sql()+" AND (instr(casefold(username),?)>0 OR instr(casefold(display_name),?)>0)"
+            args=(a["id"],a["id"],q.casefold(),q.casefold())
+            total=c.execute("SELECT count(*) FROM accounts WHERE "+where,args).fetchone()[0]
+            rows=[identity(r) for r in c.execute("SELECT id,username,display_name FROM accounts WHERE "+where+" ORDER BY id LIMIT 25 OFFSET ?",args+((page-1)*25,))]
+        return dict(items=rows,total=total,page=page)
 
     @site.get("/api/community/players/{target}")
     def profile(request:Request,target:int,source:Literal["live","manual_detail"]="live",scope:Literal["solo","competitive"]="competitive",
@@ -254,24 +277,26 @@ def install(site,db,require,csrf_check):
                     n:int=50,metric:Literal["average","checkout"]="average",page:int=Query(1,ge=1,le=100000)):
         a=require(request)
         if n not in (50,100,250):raise HTTPException(422,"Ranked windows require 50, 100 or 250 legs")
-        rows=[]
         with db() as c:
-            c.execute("BEGIN")
-            for r in candidates(c,a["id"],True):
-                s,value,hits=sample(load(c,r["id"],501,"straight","double",source,"",recent_eligible=n,scope=scope),scope,n)
+            c.execute("PRAGMA temp_store=FILE");c.execute("BEGIN")
+            ranked=RankingPage(c)
+            for r in candidates(c,a["id"]," AND EXISTS(SELECT 1 FROM matches WHERE owner_id=accounts.id AND game_mode='501' AND status='completed' AND source=? AND rule_version=?)",(source,RULE_VERSION)):
+                records=list(iter_records(c,r["id"],501,"straight","double",source,"",recent_eligible=n,scope=scope,rule_version=RULE_VERSION))
+                s,value,hits=sample(reversed(records),scope,n)
                 if not s["ranked"]:continue
                 if metric=="checkout":
                     if s["attempts"]<100:continue
                     value=Fraction(hits,s["attempts"])
-                rows.append(dict(**identity(r),**s,_value=value))
-        rows=rank(rows,True)
-        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,source=source,scope=scope,n=n,metric=metric,verification="self_reported")
+                ranked.add(dict(**identity(r),**s,_value=value))
+            rows,total=ranked.result(page,True)
+        return dict(items=rows,total=total,page=page,source=source,scope=scope,n=n,metric=metric,verification="self_reported")
 
     @site.get("/api/community/practice")
     def practice_board(request:Request,drill:str="P03",attempt:int|None=None,dart_type:Literal["all","unspecified","bar","metal"]="all",page:int=Query(1,ge=1,le=100000)):
-        a=require(request);rows=[]
+        a=require(request)
         with db() as c:
-            c.execute("BEGIN")
+            c.execute("PRAGMA temp_store=FILE");c.execute("BEGIN")
+            ranked=RankingPage(c)
             if attempt is not None:
                 r=c.execute("SELECT drill,config_json,version,dart_type FROM practice_attempts WHERE owner_id=? AND id=?",(a["id"],attempt)).fetchone()
                 if not r:raise HTTPException(404,"Practice attempt not found")
@@ -283,7 +308,8 @@ def install(site,db,require,csrf_check):
                 config=encode(configuration(Create(key="default-config-key",drill=drill)));version=DRILL_VERSION
             if version!=DRILL_VERSION or drill not in CATALOG:raise HTTPException(422,"Unsupported practice version")
             conf=json.loads(config);direction="max";label=""
-            for r in candidates(c,a["id"],True):
+            for r in candidates(c,a["id"],""" AND EXISTS(SELECT 1 FROM practice_attempts WHERE owner_id=accounts.id
+                  AND drill=? AND version=? AND config_json=? AND status='completed' AND (?='all' OR dart_type=?))""",(drill,version,config,dart_type,dart_type)):
                 best=None;count=0
                 for p in c.execute("""SELECT state_json FROM practice_attempts WHERE owner_id=? AND drill=? AND version=?
                    AND config_json=? AND (?='all' OR dart_type=?) AND status='completed'""",(r["id"],drill,version,config,dart_type,dart_type)):
@@ -291,6 +317,6 @@ def install(site,db,require,csrf_check):
                     value,direction,label=rank_value(drill,conf,s)
                     count+=1
                     if best is None or (value<best if direction=="min" else value>best):best=value
-                if best is not None:rows.append(dict(**identity(r),value=best,attempts=count,_value=best))
-        rows=rank(rows,direction=="max")
-        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,drill=drill,dart_type=dart_type,config=conf,version=version,label=label,direction=direction,verification="self_reported")
+                if best is not None:ranked.add(dict(**identity(r),value=best,attempts=count,_value=best))
+            rows,total=ranked.result(page,direction=="max")
+        return dict(items=rows,total=total,page=page,drill=drill,dart_type=dart_type,config=conf,version=version,label=label,direction=direction,verification="self_reported")

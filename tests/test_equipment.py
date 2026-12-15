@@ -54,6 +54,8 @@ def test_equipment_legacy_migration_and_retry(tmp_path):
         assert m["dart_type"]=="unspecified"
     # Reconstruct the previous schema without equipment columns, retaining old hash and ledger.
     with sqlite3.connect(path) as db:
+        for index in ("mode_career_order","ranked_match_scope","ranked_practice_scope","linked_pair_scope","competition_member_account","competition_fixture_a","competition_fixture_b","rating_history_host","rating_history_guest","season_standing_rank","competition_standing_rank","public_account_order"):
+            db.execute("DROP INDEX "+index)
         db.execute("DROP TRIGGER competition_dirty_match")
         db.execute("DROP TRIGGER competition_dirty_link")
         for table in ("competition_standings","competition_results","competition_runs","competition_fixtures","competition_members","competitions"):
@@ -71,7 +73,7 @@ def test_equipment_legacy_migration_and_retry(tmp_path):
         db.execute("PRAGMA user_version=5")
     with client(path) as c:
         login(c);h=headers(c)
-        assert c.get("/health").json()["schema"]==9
+        assert c.get("/health").json()["schema"]==10
         assert new(c,h)["id"]==m["id"]
         assert c.get(P+f"/api/matches/{m['id']}").json()["dart_type"]=="unspecified"
         assert c.post(P+"/api/matches",headers=h,json={"key":"create-key-00000001","dart_type":"metal"}).status_code==409
