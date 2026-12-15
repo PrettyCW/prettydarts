@@ -65,16 +65,13 @@ def sample(records,scope,n=50):
 
 def achievements(c,owner):
     # Career counts across completed detailed games. Practice and summary-only excluded.
-    visits=[];matches=0;standard=[]
-    rows=c.execute("SELECT * FROM matches WHERE owner_id=? AND status='completed' AND source IN ('live','manual_detail')",(owner,)).fetchall()
-    for r in rows:
-        matches+=1
-        for v in c.execute("SELECT result_json FROM visits WHERE match_id=? AND player=0 AND undone_at IS NULL",(r["id"],)):
-            visits.append(json.loads(v["result_json"])["visit"])
+    matches=c.execute("SELECT count(*) FROM matches WHERE owner_id=? AND status='completed' AND source IN ('live','manual_detail')",(owner,)).fetchone()[0]
+    darts=c.execute("""SELECT COALESCE(SUM(json_extract(v.result_json,'$.visit.dart_count')),0) FROM visits v JOIN matches m ON m.id=v.match_id
+        WHERE m.owner_id=? AND m.status='completed' AND m.source IN ('live','manual_detail') AND v.player=0 AND v.undone_at IS NULL""",(owner,)).fetchone()[0]
+    standard=[]
     for source in SOURCES:
         standard.extend(load(c,owner,501,"straight","double",source,""))
     xvis=[v for m in standard for l in m["legs"] for v in l["visits"]]
-    darts=sum(v["dart_count"] or 0 for v in visits)
     n180=sum(v["credited"]==180 for v in xvis)
     n100=sum(v["credited"]>=100 for v in xvis)
     nine=any(l["winner"]==0 and l["visits"] and all(v["dart_count"] is not None for v in l["visits"])
@@ -146,10 +143,10 @@ def install(site,db,require,csrf_check):
         a=require(request)
         with db() as c:
             c.execute("BEGIN");r=visible(c,a["id"],target)
-            stats,_,_=sample(load(c,target,501,"straight","double",source,""),scope)
+            stats,_,_=sample(load(c,target,501,"straight","double",source,"",recent_eligible=50,scope=scope),scope)
             own_stats=None
             if target!=a["id"]:
-                own_stats,_,_=sample(load(c,a["id"],501,"straight","double",source,""),scope)
+                own_stats,_,_=sample(load(c,a["id"],501,"straight","double",source,"",recent_eligible=50,scope=scope),scope)
             return dict(**identity(r),source=source,scope=scope,stats=stats,comparison=own_stats,
                         achievements=[x for x in achievements(c,target) if x["unlocked"]])
     @site.get("/api/community/achievements")
@@ -220,7 +217,7 @@ def install(site,db,require,csrf_check):
         with db() as c:
             c.execute("BEGIN")
             for r in candidates(c,a["id"],True):
-                s,value,hits=sample(load(c,r["id"],501,"straight","double",source,""),scope,n)
+                s,value,hits=sample(load(c,r["id"],501,"straight","double",source,"",recent_eligible=n,scope=scope),scope,n)
                 if not s["ranked"]:continue
                 if metric=="checkout":
                     if s["attempts"]<100:continue
