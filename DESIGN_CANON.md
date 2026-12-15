@@ -165,3 +165,7 @@ Use bounded streaming lifetime and recent-window sufficient facts, exact weighte
 
 ### v0.3 KISS interface refinement
 Common actions stay visible, detailed filters/tables remain expandable. Equipment quick selection and advanced X01 filter share one authoritative selection and account-local preference. Overview prioritizes lifetime personal records, graph shortcuts preserve scope and chart selection. Named registered-player invitation is selected from Players and verified by minimal authenticated lookup; local guest entry is optional and collapsed. Review links open exact linked match, no polling. Profile, Players and Linked matches are the common community choices; secondary options and inactive seasons/competitions stay discoverable under expandable controls. Keep five primary destinations, scoring controls and complete analytics intact.
+
+
+### v0.3 final release readiness
+Public production traffic and readiness must remain unavailable until the newly started supervisor has verified a fresh off-volume backup; separate liveness probe permits startup orchestration. Daily backup degradation after startup remains visible without interrupting scoring. Ignore stale navigation responses. Validate schema-6 snapshot upgrade on disposable copy and retain the original snapshot; rollback across incompatible schema requires compatible restoration and explicit handling of post-backup writes. No production changes without verified acceptance and explicit Prod Honk.

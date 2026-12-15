@@ -597,6 +597,19 @@ def test_linked_match_review_mobile(tmp_path,engine):
             b.get_by_role("button",name="Head-to-head · same rules").click()
             expect(b.get_by_text("Career: 0 wins / 1 losses · Recent: 0 / 1",exact=True)).to_be_visible()
             b.get_by_role("button",name="Back to linked matches").click()
+            delayed=[]
+            pattern="**/api/community/linked/"+str(m["id"])+"?page=1"
+            b.route(pattern,lambda route:delayed.append(route))
+            with b.expect_request(lambda req:"/api/community/linked/"+str(m["id"])+"?page=1" in req.url):
+                b.get_by_role("button",name="Review",exact=True).click()
+            b.get_by_role("button",name="Players",exact=True).click()
+            expect(b.get_by_role("heading",name="Discover players")).to_be_visible()
+            assert len(delayed)==1
+            with b.expect_response(lambda res:"/api/community/linked/"+str(m["id"])+"?page=1" in res.url):
+                delayed[0].fulfill(response=delayed[0].fetch())
+            b.unroute(pattern)
+            expect(b.get_by_role("heading",name="Discover players")).to_be_visible()
+            b.get_by_role("button",name="Linked matches",exact=True).click()
             b.get_by_text("Seasons and competitions",exact=True).click()
             b.get_by_role("button",name="Competitive seasons",exact=True).click()
             expect(b.get_by_text("Competitive rating policy awaiting approval.",exact=True)).to_be_visible()

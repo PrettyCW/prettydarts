@@ -71,3 +71,25 @@ def test_backup_retry_health_and_verified_retention(tmp_path,monkeypatch):
         assert "prettydarts/daily/legacy.sqlite3" in store.objects and "prettydarts/daily/unverified.sqlite3" in store.objects
     assert [retry_delay(i) for i in (1,2,3,10)]==[300,600,1200,3600]
     assert next_day_delay(datetime(2026,12,15,23,59,tzinfo=timezone.utc))==60
+
+
+def test_startup_backup_readiness_is_distinct_from_liveness(tmp_path,monkeypatch):
+    marker=tmp_path/"status.json";ready=tmp_path/"ready"
+    monkeypatch.setenv("PRETTYDARTS_BACKUP_STATUS",str(marker))
+    monkeypatch.setenv("PRETTYDARTS_STARTUP_READY",str(ready))
+    from prod_backup import status_write
+    status_write(marker,"starting",None)
+    with client(tmp_path/"db") as a:
+        assert a.get("/health/live").status_code==200
+        assert a.get("/health").status_code==503
+        assert a.get(P+"/health").status_code==503
+        assert a.get(P+"/register").status_code==503
+        status_write(marker,"degraded",123)
+        assert a.get("/health").status_code==503
+        status_write(marker,"verified",124)
+        ready.touch()
+        assert a.get("/health").status_code==200
+        assert a.get(P+"/register").status_code==200
+        status_write(marker,"degraded",124)
+        assert a.get("/health").status_code==200
+        assert a.get("/health").json()["backup"]["status"]=="degraded"

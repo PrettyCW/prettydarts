@@ -53,6 +53,22 @@ def test_equipment_legacy_migration_and_retry(tmp_path):
         register(c);h=headers(c);m=new(c,h)
         assert m["dart_type"]=="unspecified"
     # Reconstruct the previous schema without equipment columns, retaining old hash and ledger.
+    downgrade_to_six(path)
+    with sqlite3.connect(path) as db:
+        db.execute("DROP INDEX match_equipment")
+        db.execute("DROP INDEX practice_equipment")
+        db.execute("ALTER TABLE matches DROP COLUMN dart_type")
+        db.execute("ALTER TABLE practice_attempts DROP COLUMN dart_type")
+        db.execute("PRAGMA user_version=5")
+    with client(path) as c:
+        login(c);h=headers(c)
+        assert c.get("/health").json()["schema"]==10
+        assert new(c,h)["id"]==m["id"]
+        assert c.get(P+f"/api/matches/{m['id']}").json()["dart_type"]=="unspecified"
+        assert c.post(P+"/api/matches",headers=h,json={"key":"create-key-00000001","dart_type":"metal"}).status_code==409
+
+def downgrade_to_six(path):
+    """Synthetic v0.2 schema on disposable fixture only."""
     with sqlite3.connect(path) as db:
         for index in ("mode_career_order","ranked_match_scope","ranked_practice_scope","linked_pair_scope","competition_member_account","competition_fixture_a","competition_fixture_b","rating_history_host","rating_history_guest","season_standing_rank","competition_standing_rank","public_account_order"):
             db.execute("DROP INDEX "+index)
@@ -66,14 +82,35 @@ def test_equipment_legacy_migration_and_retry(tmp_path):
         db.execute("DROP TRIGGER season_dirty_link")
         db.execute("DROP TABLE linked_events")
         db.execute("DROP TABLE linked_matches")
-        db.execute("DROP INDEX match_equipment")
-        db.execute("DROP INDEX practice_equipment")
-        db.execute("ALTER TABLE matches DROP COLUMN dart_type")
-        db.execute("ALTER TABLE practice_attempts DROP COLUMN dart_type")
-        db.execute("PRAGMA user_version=5")
+        db.execute("PRAGMA user_version=6")
+
+def test_v02_snapshot_upgrade_preserves_equipment_session_and_ledger(tmp_path):
+    from backup_db import copy_database
+    from app import SESSION
+    from test_practice import create,act
+    path=tmp_path/"source";snapshot=tmp_path/"snapshot";upgraded=tmp_path/"upgrade"
     with client(path) as c:
-        login(c);h=headers(c)
+        register(c);h=headers(c)
+        m=new(c,h,start=40,dart_type="metal")
+        assert action(c,h,m,player=0,mode="dart",darts=["D20"]).status_code==200
+        p=create(c,h,dart_type="bar")
+        assert act(c,h,p,segment="T20").status_code==200
+        token=c.cookies.get(SESSION)
+    downgrade_to_six(path)
+    assert copy_database(path,snapshot)==6
+    assert copy_database(snapshot,upgraded)==6
+    with client(upgraded) as c:
+        c.cookies.set(SESSION,token,path=P)
         assert c.get("/health").json()["schema"]==10
-        assert new(c,h)["id"]==m["id"]
-        assert c.get(P+f"/api/matches/{m['id']}").json()["dart_type"]=="unspecified"
-        assert c.post(P+"/api/matches",headers=h,json={"key":"create-key-00000001","dart_type":"metal"}).status_code==409
+        assert c.get(P+f"/api/matches/{m['id']}").json()["dart_type"]=="metal"
+        assert c.get(P+f"/api/practice/attempts/{p['id']}").json()["dart_type"]=="bar"
+        assert c.get(P+"/api/stats?start=40&dart_type=metal").json()["current"]["average"]==120
+        assert c.get(P+"/api/stats?start=40&dart_type=bar").json()["current"]["matches"]==0
+    with sqlite3.connect(upgraded) as c:
+        assert c.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+        assert c.execute("PRAGMA foreign_key_check").fetchall()==[]
+        assert c.execute("SELECT count(*) FROM linked_matches").fetchone()[0]==0
+        assert c.execute("SELECT count(*) FROM competitive_seasons").fetchone()[0]==0
+        assert c.execute("SELECT count(*) FROM competitions").fetchone()[0]==0
+    with sqlite3.connect(snapshot) as c:
+        assert c.execute("PRAGMA user_version").fetchone()[0]==6

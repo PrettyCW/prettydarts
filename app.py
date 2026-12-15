@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from live import MIGRATION, install as install_live
@@ -240,6 +240,16 @@ def create_app(db_path=None, base_path=None, secure=None):
         response.delete_cookie(CSRF, path=cookie_path, secure=secure, httponly=True, samesite="lax")
         return response
 
+    def startup_ready():
+        marker=os.getenv("PRETTYDARTS_STARTUP_READY")
+        return not marker or Path(marker).is_file()
+
+    @root.get("/health/live")
+    def liveness():
+        with db() as c:
+            version=c.execute("PRAGMA user_version").fetchone()[0]
+        return {"status":"ok","schema":version}
+
     @root.get("/health")
     def health():
         with db() as c:
@@ -254,6 +264,9 @@ def create_app(db_path=None, base_path=None, secure=None):
                 result["backup"]={"status":state["status"],"last_success":last,"stale":last is None or int(time.time())-last>86400+3600}
             except (OSError,ValueError,KeyError,TypeError):
                 result["backup"]={"status":"unknown","last_success":None,"stale":True}
+        if not startup_ready():
+            result["status"]="starting"
+            return JSONResponse(result,status_code=503)
         return result
 
     if prefix:
@@ -411,7 +424,10 @@ def create_app(db_path=None, base_path=None, secure=None):
 
     @root.middleware("http")
     async def security_headers(request, call_next):
-        response = await call_next(request)
+        if not startup_ready() and request.url.path not in ("/health/live","/health",prefix+"/health"):
+            response=JSONResponse({"detail":"Startup backup verification pending"},status_code=503)
+        else:
+            response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"

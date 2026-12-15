@@ -91,7 +91,10 @@ def main():
     try:last_success=json.loads(marker.read_text()).get("last_success")
     except (OSError,ValueError):pass
     status_write(marker,"starting",last_success)
-    proc=subprocess.Popen([sys.executable,"-m","uvicorn","app:app","--host","0.0.0.0","--port",str(port)],env=dict(os.environ,PRETTYDARTS_BACKUP_STATUS=str(marker)))
+    # Unique per process: a previous deployment's verified marker cannot open the gate.
+    ready=Path(tempfile.gettempdir())/("prettydarts-ready-"+secrets.token_hex(16))
+    proc=subprocess.Popen([sys.executable,"-m","uvicorn","app:app","--host","0.0.0.0","--port",str(port)],
+        env=dict(os.environ,PRETTYDARTS_BACKUP_STATUS=str(marker),PRETTYDARTS_STARTUP_READY=str(ready)))
     def stop(*_):
         if proc.poll() is None:proc.terminate()
     signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
@@ -99,7 +102,7 @@ def main():
         for _ in range(100):
             if proc.poll() is not None:raise RuntimeError("Server exited")
             try:
-                with urlopen(f"http://127.0.0.1:{port}/health",timeout=1) as r:
+                with urlopen(f"http://127.0.0.1:{port}/health/live",timeout=1) as r:
                     if r.status==200:break
             except OSError:time.sleep(.2)
         else:raise RuntimeError("Server not ready")
@@ -110,6 +113,7 @@ def main():
             if i==2:raise RuntimeError("Startup backup could not be verified")
             try:return proc.wait(timeout=5*(i+1))
             except subprocess.TimeoutExpired:pass
+        ready.touch(exist_ok=False)
         failures=0
         while True:
             delay=retry_delay(failures) if failures else next_day_delay(datetime.now(timezone.utc))
@@ -118,6 +122,7 @@ def main():
             ok,last_success=backup_attempt(client,bucket,db,marker,last_success)
             failures=0 if ok else failures+1
     finally:
+        ready.unlink(missing_ok=True)
         if proc.poll() is None:proc.terminate();proc.wait(timeout=15)
 
 if __name__=="__main__":sys.exit(main())

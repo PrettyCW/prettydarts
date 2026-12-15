@@ -53,40 +53,44 @@ function linkedButtons(m){
  return h;
 }
 async function reviewLinked(id,visitPage=1){
- try{const d=await api("/linked/"+id+"?page="+visitPage);linkedDetail=d;
+ const request=++seq;linkedDetail=null;
+ try{const d=await api("/linked/"+id+"?page="+visitPage);if(request!==seq)return;linkedDetail=d;
  document.getElementById("social-content").innerHTML=panel("Review linked match",linkedButtons(d)+
  '<p>Legs: '+esc(d.legs.join(" – "))+' · Sets: '+esc(d.sets.join(" – "))+' · Winner: '+(d.winner===null?"—":d.winner===d.slot?"You":esc(d.opponent.display_name))+'</p>'+
  '<p class="muted">Mutually confirmed self-reported results, not hardware verification. Both players may review this match’s scoring observations.</p>'+
  table(["Player","Leg","Darts","Credited"],d.visits.map(v=>[v.player===d.slot?"You":d.opponent.display_name,v.leg+1,v.darts?v.darts.join(" "):v.dart_count??"—",v.credited]))+
  (visitPage>1?button("Previous visits","linked-page",visitPage-1):"")+(visitPage*100<d.total_visits?button("Next visits","linked-page",visitPage+1):"")+
  button("Head-to-head · same rules","linked-h2h",d.opponent.id)+'<div id="linked-h2h"></div>'+button("Back to linked matches","tab","linked"));
- }catch(e){document.getElementById("social-message").textContent=e.message}
+ }catch(e){if(request===seq)document.getElementById("social-message").textContent=e.message}
 }
 async function showH2H(target,params){
- try{const d=await api("/head-to-head/"+target+"?"+new URLSearchParams(params));const el=document.getElementById("linked-h2h");if(!el)return;
+ const request=seq;
+ try{const d=await api("/head-to-head/"+target+"?"+new URLSearchParams(params));const el=document.getElementById("linked-h2h");if(request!==seq||!el)return;
  el.innerHTML=panel("Confirmed head-to-head",'<p>Career: '+d.wins+' wins / '+d.losses+' losses · Recent: '+d.recent_wins+' / '+d.recent_losses+'</p><p class="muted">Mutual confirmation, not verified hardware scores. Starting score, in/out and version match; match lengths shown separately.</p>'+
  table(["Match","Result","Legs","Format"],d.recent.map(r=>[r.id,r.won?"Win":"Loss",r.legs_for+" – "+r.legs_against,r.rules.legs_format+" "+r.rules.legs+(r.rules.sets?" · sets "+r.rules.sets_format+" "+r.rules.sets:"")])));
- }catch(e){document.getElementById("social-message").textContent=e.message}
+ }catch(e){if(request===seq)document.getElementById("social-message").textContent=e.message}
 }
 async function showSeason(id){
- try{const d=await api("/seasons/"+encodeURIComponent(id));const el=document.getElementById("social-content");if(!el)return;
+ const request=++seq;
+ try{const d=await api("/seasons/"+encodeURIComponent(id));const el=document.getElementById("social-content");if(request!==seq||!el)return;
  el.innerHTML=panel(d.name,'<p>Rating status: '+esc(d.status.replaceAll("_"," "))+'</p><p>Confirmed candidate matches: '+d.candidate_count+' · '+d.candidate_wins+' wins / '+d.candidate_losses+' losses</p><p class="muted">Candidate results are not rated results. No inferred rating or qualification.</p>'+
  (d.rating?'<p>Rating: '+esc(d.rating.rating)+'</p>'+table(["Sequence","Before","After"],d.history.map(r=>[r.sequence,r.before,r.after])):'<p>Rating unavailable.</p>')+
  (d.status==="available"?button("Competitive standings","season-board",id)+button(d.opt_in?"Hide my standing":"Show my standing","season-visibility",JSON.stringify([id,!d.opt_in])):"")+
  '<div id="season-board"></div>'+button("Back to seasons","tab","seasons"));
- }catch(e){document.getElementById("social-message").textContent=e.message}
+ }catch(e){if(request===seq)document.getElementById("social-message").textContent=e.message}
 }
 async function showCompetition(id){
- try{const d=await api("/competitions/"+encodeURIComponent(id));const el=document.getElementById("social-content");if(!el)return;
+ const request=++seq;
+ try{const d=await api("/competitions/"+encodeURIComponent(id));const el=document.getElementById("social-content");if(request!==seq||!el)return;
  el.innerHTML=panel(d.name,'<p>'+esc(d.kind+" · "+d.status.replaceAll("_"," ")+" · "+d.consent)+'</p><p class="muted">Draft consent does not activate tournament or league rules.</p>'+
  (d.consent==="invited"?button("Accept invitation","competition-consent",JSON.stringify([id,"accept"]))+button("Decline invitation","competition-consent",JSON.stringify([id,"decline"])):"")+
  (d.consent==="accepted"?table(["Fixture","Linked match","Confirmation"],d.fixtures.map(r=>[r.label,r.match_id??"Not bound",r.confirmed?"Confirmed candidate":"Pending"])):"")+
  (d.standing?'<p>Points: '+esc(d.standing.points)+' · Placement: '+esc(d.standing.placement)+'</p>':'<p>Standing unavailable.</p>')+
  (d.status==="available"&&d.consent==="accepted"?button("Competition standings","competition-board",id)+button(d.opt_in?"Hide my standing":"Show my standing","competition-consent",JSON.stringify([id,d.opt_in?"hide":"show"])):"")+
  '<div id="competition-board"></div>'+button("Back to competitions","tab","competitions"));
- }catch(e){document.getElementById("social-message").textContent=e.message}
+ }catch(e){if(request===seq)document.getElementById("social-message").textContent=e.message}
 }
-async function render(){const id=++seq;root.innerHTML=nav()+'<p id="social-message" role="status"></p><div id="social-content">Loading…</div>';let h="",profileData=null;
+async function render(){const id=++seq;linkedDetail=null;root.innerHTML=nav()+'<p id="social-message" role="status"></p><div id="social-content">Loading…</div>';let h="",profileData=null;
 try{
 if(tab==="profile"){const p=await api("/players/"+target+"?"+new URLSearchParams({source,scope,dart_type:dartType,n:windowSize}));profileData=p;h=panel(p.display_name+' · @'+p.username,profileForm(p)+comparison(p)+(target===me?"":'<div class="actions">'+'<a href="'+base+'/play?opponent='+target+'">Invite to X01</a>'+button("Friend request","request",target)+button("Block","block",target)+'</div><form id="report">'+sel("category","Report category",[["profile","Profile"],["score","Score"],["conduct","Conduct"]],"score")+'<label>Reason<input name="reason" maxlength="500" required></label><button>Report privately</button></form>'))+panel("Unlocked achievements",p.achievements.length?p.achievements.map(a=>'<p>'+esc(a.name)+'</p>').join(""):'<p class="muted">None yet.</p>');
 if(target===me){const q=await api("/privacy");h+=panel("Privacy",'<form id="privacy"><label><input type="checkbox" name="public_profile" '+(q.public_profile?"checked":"")+'> Public profile (signed-in users)</label><label><input type="checkbox" name="leaderboard_opt_in" '+(q.leaderboard_opt_in?"checked":"")+'> Participate in public rankings</label><p class="muted">Both are off by default. Public sharing never includes private score logs or guest identities.</p><button class="btn-primary">Save privacy</button></form>')}}
