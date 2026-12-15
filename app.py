@@ -21,6 +21,7 @@ from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
 from modes import install as install_modes
+from community import MIGRATION as COMMUNITY_MIGRATION, install as install_community
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -93,7 +94,12 @@ def create_app(db_path=None, base_path=None, secure=None):
                 for sql in PRACTICE_MIGRATION:
                     c.execute(sql)
                 c.execute("PRAGMA user_version=4")
-            elif version != 4:
+                version = 4
+            if version == 4:
+                for sql in COMMUNITY_MIGRATION:
+                    c.execute(sql)
+                c.execute("PRAGMA user_version=5")
+            elif version != 5:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -264,7 +270,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         if not a:
             return redirect("/login")
         selected = lambda value: "selected" if a["scoring_mode"] == value else ""
-        return page("Settings", f'<form method="post" action="{url("/settings")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Display name<input name="display_name" maxlength="50" value="{escape(a["display_name"], quote=True)}" required></label><label>Timezone<input name="timezone" value="{escape(a["timezone"], quote=True)}" required></label><label>Scoring preference<select name="scoring_mode"><option value="dart" {selected("dart")}>Individual darts</option><option value="total" {selected("total")}>Visit total</option></select></label><button>Save</button></form><p>Profiles are private. Public sharing is upcoming.</p>', a)
+        return page("Settings", f'<form method="post" action="{url("/settings")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Display name<input name="display_name" maxlength="50" value="{escape(a["display_name"], quote=True)}" required></label><label>Timezone<input name="timezone" value="{escape(a["timezone"], quote=True)}" required></label><label>Scoring preference<select name="scoring_mode"><option value="dart" {selected("dart")}>Individual darts</option><option value="total" {selected("total")}>Visit total</option></select></label><button>Save</button></form><p>Profiles are private by default. Manage sharing and leaderboard participation in More.</p>', a)
 
     @site.post("/settings")
     def save_settings(request: Request, display_name: str = Form(...), timezone: str = Form(...),
@@ -288,6 +294,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_analytics(site, db, require)
     install_practice(site, db, require, csrf_check)
     install_modes(site, db, require, csrf_check)
+    install_community(site, db, require, csrf_check)
 
     @site.get("/play")
     def play(request: Request):
@@ -328,19 +335,13 @@ def create_app(db_path=None, base_path=None, secure=None):
         body=f'<p><a href="{url("/play")}">X01 scoring</a></p><div id="games" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
         return page("Play",body,a)
 
-    def placeholder(title):
-        def endpoint(request: Request):
-            a = session(request)
-            if not a:
-                return redirect("/login")
-            content = '<p>Coming in a later milestone. No sample scores are displayed.</p>'
-            if title == "More":
-                content = f'<a href="{url("/settings")}">Settings</a><p>Players, friends and leaderboards are upcoming.</p>'
-            return page(title, content, a)
-        return endpoint
-
-    for name in ("More",):
-        site.add_api_route("/"+name.lower(), placeholder(name), methods=["GET"], name=name.lower())
+    @site.get("/more")
+    def more(request: Request):
+        a=session(request)
+        if not a:
+            return redirect("/login")
+        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><script src="{url("/static/community.js")}" defer></script>'
+        return page("More",body,a)
 
     @root.middleware("http")
     async def security_headers(request, call_next):
