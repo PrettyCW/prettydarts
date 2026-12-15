@@ -308,9 +308,10 @@ def install(site,db,require,csrf_check):
                     deferred=[dict(id=p,name=n) for p,n in DEFERRED])
 
     @site.get("/api/practice/attempts")
-    def listing(request:Request,drill:str|None=None,dart_type:Literal["unspecified","bar","metal"]|None=None,page:int=Query(1,ge=1),limit:int=Query(25,ge=1,le=100)):
+    def listing(request:Request,drill:str|None=None,status:Literal["active","completed","abandoned"]|None=None,dart_type:Literal["unspecified","bar","metal"]|None=None,page:int=Query(1,ge=1),limit:int=Query(25,ge=1,le=100)):
         a=require(request);where="owner_id=?";args=[a["id"]]
         if drill:where+=" AND drill=?";args.append(drill)
+        if status is not None:where+=" AND status=?";args.append(status)
         if dart_type is not None:where+=" AND dart_type=?";args.append(dart_type)
         with db() as c:
             c.execute("BEGIN")
