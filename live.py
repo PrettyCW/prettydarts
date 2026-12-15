@@ -8,6 +8,8 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from x01 import Rules, MatchRules, MatchState, LegState, RuleError, checkout_routes, play_darts, play_total, start_match
 
+import linked
+
 MIGRATION=(
  "ALTER TABLE matches ADD COLUMN state_json TEXT",
  "ALTER TABLE matches ADD COLUMN names_json TEXT",
@@ -46,6 +48,9 @@ class NewMatch(Model):
     sets:int|None=None
     sets_format:Literal["first_to","best_of"]="first_to"
     starting_player:int=0
+
+class LinkedNewMatch(NewMatch):
+    opponent_id:int|None=Field(default=None,ge=1)
 
 class Action(Model):
     key:str=Field(min_length=16,max_length=100)
@@ -112,7 +117,8 @@ def install(site,db,require,csrf_check):
             t["average"]=round(3*t["points"]/t["darts"],2) if t["darts"] else None
             t["leg_average"]=round(3*t["leg_points"]/t["leg_darts"],2) if t["leg_darts"] else None
         routes=checkout_routes(state.rules.x01,state.states[state.active],limit=3) if row["status"]=="active" else ()
-        return dict(id=row["id"],dart_type=row["dart_type"],status=row["status"],revision=row["revision"],names=names,
+        link=c.execute("SELECT * FROM linked_matches WHERE match_id=?",(row["id"],)).fetchone()
+        return dict(linked=linked.state(link,row) if link else None,id=row["id"],dart_type=row["dart_type"],status=row["status"],revision=row["revision"],names=names,
                     state=asdict(state),stats=totals,recent=recent,checkout_routes=routes,rule_version=row["rule_version"])
 
     @site.get("/api/matches")
@@ -126,24 +132,35 @@ def install(site,db,require,csrf_check):
                          updated_at=r["updated_at"],names=json.loads(r["names_json"])) for r in rows]
 
     @site.post("/api/matches",status_code=201)
-    def create(request:Request,body:NewMatch):
+    def create(request:Request,body:LinkedNewMatch):
         a=check(request)
         names=[a["display_name"]]+[n.strip() for n in body.guests]
+        if body.opponent_id is not None:
+            if body.opponent_id==a["id"] or body.guests:raise HTTPException(422,"Choose one other account, no local guests")
+            names.append("Invited player")
         if any(not n or len(n)>50 for n in names):raise HTTPException(422,"Names must contain 1–50 characters")
         try:
             rules=MatchRules(Rules(body.start,body.in_rule,body.out_rule),len(names),body.legs,
                  body.legs_format,body.sets,body.sets_format,body.starting_player)
         except RuleError as e:raise HTTPException(422,str(e))
-        h=digest(body.model_dump(exclude={"dart_type"} if body.dart_type=="unspecified" else set()))
+        h=digest(body.model_dump(exclude=({"dart_type"} if body.dart_type=="unspecified" else set())|({"opponent_id"} if body.opponent_id is None else set())))
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
             row=c.execute("SELECT * FROM matches WHERE owner_id=? AND create_key=?",(a["id"],body.key)).fetchone()
             if row:
                 if row["create_hash"]!=h:raise HTTPException(409,"Creation key reused")
                 return snapshot(c,row,request.headers.get('x-prettydarts-compact')=='1')
+            if body.opponent_id is not None:
+                opponent=c.execute("SELECT display_name,public_profile FROM accounts WHERE id=?",(body.opponent_id,)).fetchone()
+                if not opponent or not opponent["public_profile"] or not a["public_profile"] or linked.blocked(c,a["id"],body.opponent_id):raise HTTPException(404,"Available public player not found")
+                if c.execute("SELECT count(*) FROM linked_matches WHERE host_id=? AND consent='pending'",(a["id"],)).fetchone()[0]>=50:raise HTTPException(429,"Too many pending invitations")
+                names[1]=opponent["display_name"]
             now=int(time.time())
             mid=c.execute("""INSERT INTO matches(owner_id,game_mode,created_at,state_json,names_json,status,updated_at,create_key,create_hash,dart_type)
                 VALUES(?,?,?,?,?,'active',?,?,?,?)""",(a["id"],str(body.start),now,encode(asdict(start_match(rules))),encode(names),now,body.key,h,body.dart_type)).lastrowid
+            if body.opponent_id is not None:
+                c.execute("INSERT INTO linked_matches(match_id,host_id,guest_id,consent) VALUES(?,?,?,'pending')",(mid,a["id"],body.opponent_id))
+                c.execute("INSERT INTO linked_events VALUES(?,0,?,'invite',0,?)",(mid,a["id"],now))
             return snapshot(c,own(c,a["id"],mid),request.headers.get("x-prettydarts-compact")=="1")
 
     @site.get("/api/matches/{mid}")
@@ -166,6 +183,11 @@ def install(site,db,require,csrf_check):
             if row["revision"]!=body.revision:raise HTTPException(409,"Match changed; reload")
             if not row["game_mode"].isdigit():raise HTTPException(404,"X01 match not found")
             if row["source"]!="live" or row["status"]!="active":raise HTTPException(409,"Match is not active")
+            link=c.execute("SELECT * FROM linked_matches WHERE match_id=?",(mid,)).fetchone()
+            if link and kind!="abandon" and (link["consent"]!="accepted" or linked.blocked(c,link["host_id"],link["guest_id"])):raise HTTPException(409,"Invitation not accepted or connection blocked")
+            if link and kind=="abandon" and link["consent"]=="pending":
+                c.execute("UPDATE linked_matches SET consent='declined' WHERE match_id=?",(mid,))
+                linked.event(c,link,a["id"],"cancel",row["revision"]+1)
             state=state_from(row["state_json"])
             rev=row["revision"]+1
             now=int(time.time())

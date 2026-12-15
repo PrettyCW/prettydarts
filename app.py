@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from live import MIGRATION, install as install_live
+import linked
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
@@ -118,7 +119,11 @@ def create_app(db_path=None, base_path=None, secure=None):
                 c.execute("CREATE INDEX match_equipment ON matches(owner_id,dart_type,game_mode,status)")
                 c.execute("CREATE INDEX practice_equipment ON practice_attempts(owner_id,dart_type,drill,version)")
                 c.execute("PRAGMA user_version=6")
-            elif version != 6:
+                version=6
+            if version==6:
+                for sql in linked.MIGRATION:c.execute(sql)
+                c.execute("PRAGMA user_version=7")
+            elif version != 7:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -317,6 +322,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_practice(site, db, require, csrf_check)
     install_modes(site, db, require, csrf_check)
     install_community(site, db, require, csrf_check)
+    linked.install(site, db, require, csrf_check)
     install_activity(site, db, require)
 
     @site.get("/play")

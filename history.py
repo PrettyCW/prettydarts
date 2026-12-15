@@ -12,6 +12,8 @@ from live import Model, NewMatch, Score, Action, encode, digest, state_from
 from x01 import Rules, MatchRules, RuleError, start_match, play_darts, play_total
 from modes import GAMES, replay as replay_mode
 
+import linked
+
 MIGRATION=(
  "ALTER TABLE matches ADD COLUMN source TEXT NOT NULL DEFAULT 'live'",
  "ALTER TABLE matches ADD COLUMN played_at INTEGER",
@@ -239,6 +241,8 @@ def install(site,db,require,csrf_check):
                 return history_record(c,row)
             if row["revision"]!=body.revision:raise HTTPException(409,"Match changed; reload")
             if row["status"]!="completed":raise HTTPException(409,"Use live undo for active matches; completed corrections only")
+            link=c.execute("SELECT * FROM linked_matches WHERE match_id=?",(mid,)).fetchone()
+            if link and (link["consent"]!="accepted" or linked.blocked(c,link["host_id"],link["guest_id"])):raise HTTPException(409,"Linked correction unavailable")
             rev=row["revision"]+1;now=int(time.time())
             if row["source"]=="manual_summary":
                 if body.summary is None or body.visit is not None or body.visit_id is not None:raise HTTPException(422,"Summary correction required")
@@ -273,6 +277,9 @@ def install(site,db,require,csrf_check):
             if encode(before)==encode(after):raise HTTPException(422,"No changes")
             c.execute("INSERT INTO corrections(match_id,actor_id,revision,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?)",
                       (mid,a["id"],rev,reason,encode(before),encode(after),now))
+            if link:
+                c.execute("UPDATE linked_matches SET host_confirm=NULL,guest_confirm=NULL,disputed=0 WHERE match_id=?",(mid,))
+                linked.event(c,link,a["id"],"correction",rev)
             c.execute("INSERT INTO match_actions VALUES(?,?,?,?,NULL)",(mid,body.key,h,rev))
             return history_record(c,own(c,a["id"],mid))
 
