@@ -9,7 +9,7 @@ KISS. Preserve raw score granularity and rule versions. Never invent dart observ
 |---|---|---|---|
 | 1 | Foundation | Repo, app skeleton, SQLite migrations, accounts, session security, navigation, health endpoint; auth and ownership tests | Implemented; 7/7 automated tests passed; mounted startup verified |
 | 2 | X01 engine | Pure deterministic rules, legal score enumeration, straight/double in and out, master out, busts, sets/legs, score validation; comprehensive unit tests | Implemented; 85/85 combined automated tests passed |
-| 3 | Live scoring | Mobile dual-mode input, multiplier preference, three dart slots, keypad, checkout prompts, undo, save/resume, local players and keyboard controls; integration tests | Planned |
+| 3 | Live scoring | Mobile dual-mode input, multiplier preference, three dart slots, keypad, checkout prompts, undo, save/resume, local players and keyboard controls; integration tests | Implemented; validation pending |
 | 4 | History and corrections | Paginated history, manual summaries, detailed review, audited corrections, revision/idempotency, CSV/JSON export | Planned |
 | 5 | Statistics | Weighted metrics, coverage and N/A, last 10/20/50 and other filters, dashboard, comparisons, records, correct bust/checkout handling | Planned |
 | 6 | Practice engine | Versioned drill definitions, shared scoring input, core drill catalog, per-drill records and trends; deterministic target seeds | Planned |
@@ -41,3 +41,6 @@ Prior QA deployment fc7c977f-6f40-49e1-980d-a44353d6a5ef SUCCESS; runtime logs c
 
 ### Honk 2 validation
 Implementation b3e33caa43c17aeff7b8b5e36b4174fe09c8d08d: first Railway build had 84 passed, 1 failed due to an incorrect test expectation (D19 + D11 + MISS is a legal double-in 60). Regression corrected in e2bbd9a6d927f9745d31a86333d51d92827eaa53; deployment b298ea98-500c-467f-b8d5-94ee277af7d9 build logs confirm 85 passed, 1 dependency deprecation warning in 2.56s. Runtime at observation: SUCCESS. Runtime startup not yet confirmed for this build. No production changes. Next: Honk 3, persistent match/visit API and responsive dual-entry interface, resume/undo and local multiplayer.
+
+## Honk 3 implementation
+Owner requested PrettyGolf visual identity; inspected actual PrettyGolf styles.css and masthead. Ported exact palette, typography and navigation conventions to PrettyDarts only. Schema v2 migrates existing accounts and match ownership, stores visit facts, active match state, revisions, idempotent creation/actions and undo audit records. Responsive scoring screen includes local guests, X01 setup, dual entry, checkout details, persistent confirmed visits, session-local drafts, resume, abandon and undo for active matches; completed matches remain immutable until audited correction work. Live averages display known-count coverage. Browser layout/keyboard and deployment checks remain required; no production changes.
