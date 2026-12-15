@@ -162,11 +162,12 @@ def install(site,db,require,csrf_check):
         return dict(id=row["id"],dart_type=row["dart_type"],game=row["game_mode"],name=GAMES[row["game_mode"]],names=json.loads(row["names_json"]),status=row["status"],
                     revision=row["revision"],version=row["rule_version"],state=s,recent=recent)
     @site.get("/api/games")
-    def listing(request:Request,page:int=Query(1,ge=1,le=1000000)):
+    def listing(request:Request,status:Literal["active","completed","abandoned"]|None=None,page:int=Query(1,ge=1,le=1000000)):
         a=require(request)
         with db() as c:
             args=[a["id"],*GAMES]
             where="owner_id=? AND game_mode IN (?,?,?,?)"
+            if status is not None:where+=" AND status=?";args.append(status)
             total=c.execute("SELECT count(*) FROM matches WHERE "+where,args).fetchone()[0]
             rows=c.execute("SELECT * FROM matches WHERE "+where+" ORDER BY status='active' DESC,updated_at DESC,id DESC LIMIT 25 OFFSET ?",[*args,(page-1)*25]).fetchall()
             return dict(total=total,page=page,items=[dict(id=r["id"],dart_type=r["dart_type"],game=r["game_mode"],name=GAMES[r["game_mode"]],names=json.loads(r["names_json"]),status=r["status"]) for r in rows])
