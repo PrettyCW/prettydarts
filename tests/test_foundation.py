@@ -100,3 +100,21 @@ def test_standalone(tmp_path):
         assert c.get("/").status_code == 200
         assert register(c,prefix="").status_code == 303
         assert c.get("/api/me").status_code == 200
+
+
+def test_short_password_registration_and_login(tmp_path):
+    path=tmp_path/"db"
+    with client(path) as c:
+        r=c.post(P+"/register",data={"username":"shortpass","display_name":"Short Password","password":"a","csrf":csrf(c,P+"/register")})
+        assert r.status_code==303,r.text
+        with sqlite3.connect(path) as db:
+            hashed=db.execute("SELECT password_hash FROM accounts WHERE username='shortpass'").fetchone()[0]
+            assert hashed.startswith("$argon2id$") and hashed!="a"
+    with client(path) as c:
+        assert login(c,name="shortpass",password="a").status_code==303
+        assert c.get(P+"/api/me").json()["username"]=="shortpass"
+        assert login(c,name="shortpass",password="b").status_code==401
+        r=c.post(P+"/register",data={"username":"longpass","display_name":"Long Password","password":"x"*129,"csrf":csrf(c,P+"/register")})
+        assert r.status_code==422
+        r=c.post(P+"/register",data={"username":"empty","display_name":"Empty","password":"","csrf":csrf(c,P+"/register")})
+        assert r.status_code==422
