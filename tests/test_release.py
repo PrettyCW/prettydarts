@@ -42,13 +42,15 @@ def test_16_parallel_authenticated_players(tmp_path):
         barrier=Barrier(len(users))
         def run(i):
             token,h=users[i]
-            with TestClient(c.app,base_url="https://testserver",follow_redirects=False,cookies={SESSION:token}) as u:
+            u=TestClient(c.app,base_url="https://testserver",follow_redirects=False,cookies={SESSION:token})
+            try:
                 barrier.wait(timeout=20)
                 m=new(u,h,start=40)
                 result=action(u,h,m,player=0,mode="dart",darts=["D20"])
                 assert result.status_code==200,result.text
                 assert result.json()["status"]=="completed"
                 return m["id"],u.get(P+"/api/stats?start=40").json()["current"]["average"]
+            finally:u.close()
         start=time.perf_counter()
         with ThreadPoolExecutor(16) as pool:results=list(pool.map(run,range(16)))
         assert len({m for m,_ in results})==16
