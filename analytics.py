@@ -49,8 +49,7 @@ def known_finish(r,v):
     b=v["before"]
     return can_finish(r["start"],r["in_rule"],r["out_rule"],b["remaining"],b["opened"])
 
-def load(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None):
-    records=[]
+def iter_records(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None):
     order="DESC" if recent_eligible is not None else "ASC"
     rows=c.execute(f"""SELECT * FROM matches WHERE owner_id=? AND status='completed'
       AND game_mode=? AND (?='all' OR source=?) ORDER BY coalesce(played_at,created_at) {order},id {order}""",(owner,str(start),source,source))
@@ -75,10 +74,14 @@ def load(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,s
                 if v["player"]==0:leg["visits"].append(result["visit"])
                 if result["leg_winner"] is not None:leg["winner"]=result["leg_winner"]
             m["legs"]=[leg for leg in grouped.values() if leg["winner"] is not None]
-        records.append(m)
+        yield m
         if recent_eligible is not None:
             eligible_count+=sum(bool(l["visits"]) and all(v["dart_count"] is not None for v in l["visits"]) for l in m["legs"])
             if eligible_count>=recent_eligible:break
+    
+
+def load(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None):
+    records=list(iter_records(c,owner,start,in_rule,out_rule,source,opponent,recent_eligible=recent_eligible,scope=scope))
     return list(reversed(records)) if recent_eligible is not None else records
 
 def windows(items,period,n,lo=None,hi=None,prev_lo=None):
@@ -230,6 +233,162 @@ def report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None)
         summary_only=summary_metrics(sm),summary_previous=summary_metrics(ps),summary_lifetime=summary_metrics(summaries),
         records=records_for(detailed,all_legs),trend=list(trend),trend_total=len(selected),unit=unit,period=period,window=n)
 
+
+class Totals:
+    """Exact additive sufficient statistics; memory independent of career length."""
+    def __init__(self):
+        self.c=Counter()
+        self.segments=Counter()
+        self.full=Counter()
+        self.distribution=Counter()
+        self.positions=Counter()
+        self.high=None
+        self.streak=self.best=self.leading=0
+
+    def leg(self,l):
+        c=self.c;v=l["visits"];c["legs"]+=1
+        if l["competitive"]:
+            c["competitive_legs"]+=1;c["leg_wins"]+=l["winner"]==0
+            c["started_legs"]+=l["starter"]==0
+            c["started_wins"]+=l["winner"]==0 and l["starter"]==0
+            c["nonstarted_wins"]+=l["winner"]==0 and l["starter"]!=0
+        for n in (3,9,12):
+            p=prefix(v,n,l["rules"])
+            if p is not None:c[f"prefix_{n}"]+=p;c[f"prefix_n_{n}"]+=1
+        if l["winner"]==0 and v and all(x["dart_count"] is not None for x in v):
+            c["winning_legs"]+=1;c["win_darts"]+=sum(x["dart_count"] for x in v)
+        for x in v:
+            count=x["dart_count"];p=x["credited"];c["visits"]+=1;c["credited_points"]+=p
+            if count is not None:
+                c["known_visits"]+=1;c["known_darts"]+=count;c["known_count_points"]+=p
+            if count==3:self.full[p]+=1
+            if x["before"]["remaining"]>(170 if l["rules"]["out_rule"]=="double" else 180):
+                c["scoring_visits"]+=1
+                if count is not None:c["phase_points"]+=p;c["phase_darts"]+=count
+            c["checkout_eligible_visits"]+=known_finish(l["rules"],x)
+            c["busts"]+=x["bust"]
+            if x["checkout_attempts"] is not None:
+                c["attempt_known_visits"]+=1;c["checkout_attempts"]+=x["checkout_attempts"];c["attempt_finishes"]+=x["checkout"]
+            if x["checkout"]:
+                start=x["before"]["remaining"];c["checkout_count"]+=1;c["checkout_points"]+=start;c["checkouts_100"]+=start>=100
+                self.high=start if self.high is None else max(self.high,start)
+                c[f"finish_{count}"]+=1
+            self.distribution[p]+=1
+            for i,d in enumerate(x["darts"] or []):
+                self.segments[d]+=1
+                self.positions[i,"throws"]+=1;self.positions[i,"hits"]+=d!="MISS";self.positions[i,"points"]+=SEGMENTS[d]
+
+    def match(self,m):
+        c=self.c;c["matches"]+=1
+        if len(m["names"])>1:
+            win=m["state"]["winner"]==0
+            if win and self.leading==c["competitive_matches"]:self.leading+=1
+            c["competitive_matches"]+=1;c["match_wins"]+=win
+            c["sets"]+=sum(m["state"]["set_wins"]);c["set_wins"]+=m["state"]["set_wins"][0]
+            self.streak=self.streak+1 if win else 0;self.best=max(self.best,self.streak)
+
+    def merge(self,o):
+        # Concatenation order matters for competitive win streaks.
+        if self.leading==self.c["competitive_matches"]:self.leading+=o.leading
+        self.best=max(self.best,o.best,self.streak+o.leading)
+        if o.c["competitive_matches"]:
+            self.streak=self.streak+o.streak if o.leading==o.c["competitive_matches"] else o.streak
+        self.c.update(o.c);self.segments.update(o.segments);self.full.update(o.full)
+        self.distribution.update(o.distribution);self.positions.update(o.positions)
+        if o.high is not None:self.high=o.high if self.high is None else max(self.high,o.high)
+
+    def result(self):
+        c=self.c;d=c["known_darts"];p=c["known_count_points"];n=c["visits"];exact=sum(self.segments.values())
+        positions=[]
+        for i in range(3):
+            t={k:self.positions[i,k] for k in ("throws","hits","points")}
+            t.update(hit_pct=ratio(t["hits"],t["throws"],100),raw_ppd=ratio(t["points"],t["throws"]))
+            positions.append(t)
+        full_n=sum(self.full.values())
+        # Exact integer moments avoid rounding per-match averages before merging.
+        var=(sum(x*x*k for x,k in self.full.items())*full_n-sum(x*k for x,k in self.full.items())**2) if full_n else 0
+        return dict(**{k:c[k] for k in ("matches","legs","visits","known_visits","known_darts","credited_points","known_count_points","scoring_visits","busts","winning_legs","checkout_attempts","attempt_known_visits","checkout_count","checkout_eligible_visits","checkouts_100","competitive_matches","match_wins","competitive_legs","leg_wins","sets","set_wins","started_legs")},
+            exact_darts=exact,ppd=ratio(p,d),average=ratio(p,d,3),
+            prefix={str(i):dict(average=ratio(c[f"prefix_{i}"],i*c[f"prefix_n_{i}"],3),legs=c[f"prefix_n_{i}"]) for i in (3,9,12)},
+            scoring_average=ratio(c["phase_points"],c["phase_darts"],3),
+            distribution=[dict(label=str(lo) if lo==hi else f"{lo}–{hi}",count=sum(k for x,k in self.distribution.items() if lo<=x<=hi)) for lo,hi in BINS],
+            thresholds={str(i):dict(count=(q:=sum(k for x,k in self.distribution.items() if x>=i)),per100=ratio(q,n,100)) for i in (100,140,180)},
+            bust_rate=ratio(c["busts"],n,100),consistency=round(var**0.5/full_n,2) if full_n else None,consistency_visits=full_n,
+            darts_per_win=ratio(c["win_darts"],c["winning_legs"]),checkout_pct=ratio(c["attempt_finishes"],c["checkout_attempts"],100),
+            checkout_visit_pct=ratio(c["checkout_count"],c["checkout_eligible_visits"],100),highest_checkout=self.high,
+            average_checkout=ratio(c["checkout_points"],c["checkout_count"]),finish_counts={str(i):c[f"finish_{i}"] for i in (1,2,3)},
+            segments=[dict(segment=s,hits=k,pct=ratio(k,exact,100)) for s,k in sorted(self.segments.items(),key=lambda x:(-x[1],x[0]))],
+            positions=positions,target_accuracy=None,target_known_darts=0,
+            match_win_pct=ratio(c["match_wins"],c["competitive_matches"],100),leg_win_pct=ratio(c["leg_wins"],c["competitive_legs"],100),
+            leg_differential=2*c["leg_wins"]-c["competitive_legs"],set_win_pct=ratio(c["set_wins"],c["sets"],100),
+            starter_win_pct=ratio(c["started_wins"],c["started_legs"],100),
+            nonstarter_win_pct=ratio(c["nonstarted_wins"],c["competitive_legs"]-c["started_legs"],100),
+            current_win_streak=self.streak,best_win_streak=self.best)
+
+class SummaryTotals:
+    def __init__(self):
+        self.matches=self.known=self.points=self.darts=0
+        self.results=Counter()
+    def add(self,s):
+        self.matches+=1;self.results[s["result"]]+=1
+        if s["points"] is not None and s["darts"] is not None and s["darts"]>0:
+            self.known+=1;self.points+=s["points"];self.darts+=s["darts"]
+    def result(self):
+        return dict(matches=self.matches,known_matches=self.known,points=self.points,darts=self.darts,
+                    average=ratio(self.points,self.darts,3),ppd=ratio(self.points,self.darts),results=dict(self.results))
+
+def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None):
+    current=Totals();previous=Totals();lifetime=Totals()
+    sm=SummaryTotals();ps=SummaryTotals();sl=SummaryTotals()
+    recent=deque(maxlen=2*n);summaries=deque(maxlen=2*n)
+    trend=deque(maxlen=min(n,100) if period=="last" else 100)
+    rolling=deque();rp=rd=0;selected=0;best={}
+    def bucket(t):
+        if period=="lifetime":return 1
+        if period=="last":return 0
+        return 1 if lo<=t<hi else -1 if prev_lo<=t<lo else 0
+    for m in records:
+        t=m["played_at"];b=bucket(t)
+        if m["summary"] is not None:
+            sl.add(m["summary"])
+            if unit=="match":
+                if period=="last":summaries.append(m["summary"])
+                elif b==1:sm.add(m["summary"])
+                elif b==-1:ps.add(m["summary"])
+            continue
+        legs=flatten([m])
+        whole=Totals();whole.match(m)
+        for leg in legs:whole.leg(leg)
+        lifetime.merge(whole)
+        for k,v in records_for([m],legs).items():
+            if k not in best or (v["value"]<best[k]["value"] if k=="fewest_winning_leg_darts" else v["value"]>best[k]["value"]):best[k]=v
+        units=[(None,whole)] if unit=="match" else ((leg["index"]+1,leg) for leg in legs)
+        for i,value in units:
+            if unit=="match":fact=value
+            else:fact=Totals();fact.leg(value)
+            p=fact.c["known_count_points"];d=fact.c["known_darts"]
+            rolling.append((p,d));rp+=p;rd+=d
+            if len(rolling)>n:
+                pp,dd=rolling.popleft();rp-=pp;rd-=dd
+            if period=="last":recent.append(fact)
+            elif b==1:current.merge(fact)
+            elif b==-1:previous.merge(fact)
+            if period=="last" or b==1:
+                selected+=1
+                trend.append(dict(match_id=m["id"],leg=i,played_at=t,average=ratio(p,d,3),rolling=ratio(rp,rd,3)))
+    if period=="last":
+        rr=list(recent);selected=min(n,selected)
+        for fact in rr[-n:]:current.merge(fact)
+        for fact in rr[:-n]:previous.merge(fact)
+        ss=list(summaries)
+        for x in ss[-n:]:sm.add(x)
+        for x in ss[:-n]:ps.add(x)
+    result=current.result();prior=previous.result()
+    delta=None if result["average"] is None or prior["average"] is None else round(result["average"]-prior["average"],2)
+    return dict(current=result,previous=prior,lifetime=lifetime.result(),average_change=delta,
+        summary_only=sm.result(),summary_previous=ps.result(),summary_lifetime=sl.result(),
+        records=best,trend=list(trend),trend_total=selected,unit=unit,period=period,window=n)
+
 def install(site,db,require):
     @site.get("/api/stats")
     def stats(request:Request,start:int=Query(501,ge=2,le=10001),
@@ -243,7 +402,6 @@ def install(site,db,require):
         lo,hi,prev=bounds(period,tz,after,before)
         with db() as c:
             c.execute("BEGIN")
-            rows=load(c,a["id"],start,in_rule,out_rule,source,opponent)
-        result=report(rows,period,unit,n,lo,hi,prev)
+            result=stream_report(iter_records(c,a["id"],start,in_rule,out_rule,source,opponent),period,unit,n,lo,hi,prev)
         result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"])
         return result
