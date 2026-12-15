@@ -61,6 +61,7 @@ MIGRATION=(
 )
 
 class Create(Model):
+    dart_type:Literal["unspecified","bar","metal"]="unspecified"
     key:str=Field(min_length=16,max_length=100)
     drill:str
     target:str|None=None
@@ -83,7 +84,7 @@ BATCHABLE=frozenset(("P01","P02","P03","P04","P05","P06","P09","P10","P11","P19"
 def configuration(body):
     p=body.drill
     if p not in CATALOG:raise RuleError("Unknown or deferred drill")
-    supplied=body.model_dump(exclude={"key","drill"},exclude_none=True)
+    supplied=body.model_dump(exclude={"key","drill","dart_type"},exclude_none=True)
     allowed={"P09":{"target"},"P10":{"target"},"P12":{"repeats"},"P18":{"ring"},
              "CUSTOM":{"targets","dart_limit","repeats","scoring"}}.get(p,set())
     if set(supplied)-allowed:raise RuleError("Unsupported drill configuration")
@@ -284,7 +285,7 @@ def install(site,db,require,csrf_check):
     def meta(row):
         p=row["drill"];c=json.loads(row["config_json"]);s=json.loads(row["state_json"])
         value,direction,label=rank_value(p,c,s)
-        return dict(id=row["id"],drill=p,name=CATALOG[p][0],version=row["version"],config=c,seed=row["seed"],
+        return dict(id=row["id"],dart_type=row["dart_type"],drill=p,name=CATALOG[p][0],version=row["version"],config=c,seed=row["seed"],
                     status=row["status"],revision=row["revision"],created_at=row["created_at"],completed_at=row["completed_at"],
                     duration_seconds=max(0,(row["completed_at"] or row["updated_at"])-row["created_at"]),
                     metrics=metrics(p,c,s),record_value=value,record_direction=direction,record_label=label)
@@ -307,9 +308,10 @@ def install(site,db,require,csrf_check):
                     deferred=[dict(id=p,name=n) for p,n in DEFERRED])
 
     @site.get("/api/practice/attempts")
-    def listing(request:Request,drill:str|None=None,page:int=Query(1,ge=1),limit:int=Query(25,ge=1,le=100)):
+    def listing(request:Request,drill:str|None=None,dart_type:Literal["unspecified","bar","metal"]|None=None,page:int=Query(1,ge=1),limit:int=Query(25,ge=1,le=100)):
         a=require(request);where="owner_id=?";args=[a["id"]]
         if drill:where+=" AND drill=?";args.append(drill)
+        if dart_type is not None:where+=" AND dart_type=?";args.append(dart_type)
         with db() as c:
             c.execute("BEGIN")
             total=c.execute("SELECT count(*) FROM practice_attempts WHERE "+where,args).fetchone()[0]
@@ -321,7 +323,7 @@ def install(site,db,require,csrf_check):
         a=check(request)
         try:conf=configuration(body)
         except RuleError as e:raise HTTPException(422,str(e))
-        h=digest(body.model_dump())
+        h=digest(body.model_dump(exclude={"dart_type"} if body.dart_type=="unspecified" else set()))
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
             old=c.execute("SELECT * FROM practice_attempts WHERE owner_id=? AND create_key=?",(a["id"],body.key)).fetchone()
@@ -329,8 +331,8 @@ def install(site,db,require,csrf_check):
                 if old["create_hash"]!=h:raise HTTPException(409,"Creation key reused")
                 return snapshot(c,old)
             now=int(time.time());seed=secrets.token_hex(16)
-            aid=c.execute("""INSERT INTO practice_attempts(owner_id,drill,version,config_json,seed,state_json,status,created_at,updated_at,create_key,create_hash)
-              VALUES(?,?,?,?,?,?,'active',?,?,?,?)""",(a["id"],body.drill,VERSION,encode(conf),seed,encode(start_state(body.drill,conf,seed)),now,now,body.key,h)).lastrowid
+            aid=c.execute("""INSERT INTO practice_attempts(owner_id,drill,version,config_json,seed,state_json,status,created_at,updated_at,create_key,create_hash,dart_type)
+              VALUES(?,?,?,?,?,?,'active',?,?,?,?,?)""",(a["id"],body.drill,VERSION,encode(conf),seed,encode(start_state(body.drill,conf,seed)),now,now,body.key,h,body.dart_type)).lastrowid
             return snapshot(c,own(c,a["id"],aid))
 
     @site.get("/api/practice/attempts/{aid}")
@@ -344,8 +346,8 @@ def install(site,db,require,csrf_check):
         a=require(request)
         with db() as c:
             c.execute("BEGIN");row=own(c,a["id"],aid)
-            rows=c.execute("""SELECT * FROM practice_attempts WHERE owner_id=? AND drill=? AND version=? AND config_json=? AND status='completed' ORDER BY completed_at,id""",
-                           (a["id"],row["drill"],row["version"],row["config_json"]))
+            rows=c.execute("""SELECT * FROM practice_attempts WHERE owner_id=? AND drill=? AND version=? AND config_json=? AND dart_type=? AND status='completed' ORDER BY completed_at,id""",
+                           (a["id"],row["drill"],row["version"],row["config_json"],row["dart_type"]))
             recent=deque(maxlen=50);best=None;count=0
             for r in rows:
                 item=meta(r);count+=1;recent.append(item)
