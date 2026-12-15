@@ -12,7 +12,7 @@ COPY tests tests
 COPY qa qa
 RUN python -m pytest -q -s tests
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
-RUN python -m playwright install --with-deps chromium
+RUN python -m playwright install --with-deps chromium webkit
 RUN PYTHONPATH=/app:/app/tests python -m pytest -q -s qa/test_browser.py && touch /tmp/qa-passed
 
 FROM base AS runtime
