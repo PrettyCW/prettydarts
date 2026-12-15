@@ -1,5 +1,5 @@
 """Owner-scoped X01 analytics. All metrics are derived from current visit facts."""
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 import json
@@ -52,7 +52,7 @@ def known_finish(r,v):
 def load(c,owner,start,in_rule,out_rule,source,opponent):
     records=[]
     rows=c.execute("""SELECT * FROM matches WHERE owner_id=? AND status='completed'
-      AND game_mode=? ORDER BY coalesce(played_at,created_at),id""",(owner,str(start))).fetchall()
+      AND game_mode=? AND (?='all' OR source=?) ORDER BY coalesce(played_at,created_at),id""",(owner,str(start),source,source))
     for row in rows:
         if source!="all" and row["source"]!=source:continue
         if not row["state_json"]:continue
@@ -65,7 +65,7 @@ def load(c,owner,start,in_rule,out_rule,source,opponent):
                source=row["source"],rules=r,names=names,state=state,summary=json.loads(row["summary_json"]) if row["summary_json"] else None,legs=[])
         if m["summary"] is None:
             grouped={}
-            for v in c.execute("SELECT * FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id",(row["id"],)):
+            for v in c.execute("SELECT player,leg,set_number,before_json,result_json FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id",(row["id"],)):
                 before=json.loads(v["before_json"])
                 result=json.loads(v["result_json"])
                 leg=grouped.setdefault(v["leg"],dict(index=v["leg"],starter=before["starter"],winner=None,visits=[],set_number=v["set_number"]))
@@ -200,23 +200,29 @@ def report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None)
         current=[];prior=[]
     sm,ps=windows(summaries,period,n,lo,hi,prev_lo) if unit=="match" else ([],[])
     result=tally(legs,current);previous=tally(prevlegs,prior);lifetime=tally(all_legs,detailed)
-    trend=[]
+    trend=deque(maxlen=100)
     units=detailed if unit=="match" else all_legs
     selected=current if unit=="match" else legs
     selected_keys={x["id"] if unit=="match" else (x["match_id"],x["index"]) for x in selected}
-    # Running average uses the chosen unit, even when preceding records lie outside the display window.
-    for i,m in enumerate(units):
+    rolling=deque()
+    rp=rd=0
+    for m in units:
         ident=m["id"] if unit=="match" else (m["match_id"],m["index"])
-        if ident not in selected_keys:continue
-        vv=[v for l in m["legs"] for v in l["visits"]] if unit=="match" else m["visits"]
-        rolling=units[max(0,i-n+1):i+1]
-        rv=[v for x in rolling for l in x["legs"] for v in l["visits"]] if unit=="match" else [v for x in rolling for v in x["visits"]]
-        trend.append(dict(match_id=m["id"] if unit=="match" else m["match_id"],leg=None if unit=="match" else m["index"]+1,
-            played_at=m["played_at"],average=average(vv),rolling=average(rv)))
+        vv=(v for l in m["legs"] for v in l["visits"]) if unit=="match" else iter(m["visits"])
+        points=darts=0
+        for v in vv:
+            if v["dart_count"] is not None:
+                points+=v["credited"];darts+=v["dart_count"]
+        rolling.append((points,darts));rp+=points;rd+=darts
+        if len(rolling)>n:
+            p,d=rolling.popleft();rp-=p;rd-=d
+        if ident in selected_keys:
+            trend.append(dict(match_id=m["id"] if unit=="match" else m["match_id"],leg=None if unit=="match" else m["index"]+1,
+                played_at=m["played_at"],average=ratio(points,darts,3),rolling=ratio(rp,rd,3)))
     delta=None if result["average"] is None or previous["average"] is None else round(result["average"]-previous["average"],2)
     return dict(current=result,previous=previous,lifetime=lifetime,average_change=delta,
         summary_only=summary_metrics(sm),summary_previous=summary_metrics(ps),summary_lifetime=summary_metrics(summaries),
-        records=records_for(detailed,all_legs),trend=trend[-100:],trend_total=len(trend),unit=unit,period=period,window=n)
+        records=records_for(detailed,all_legs),trend=list(trend),trend_total=len(selected),unit=unit,period=period,window=n)
 
 def install(site,db,require):
     @site.get("/api/stats")
