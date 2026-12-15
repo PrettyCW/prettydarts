@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 from pathlib import Path
+from contextlib import closing
 
 def verify(c):
     if c.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
@@ -20,9 +21,13 @@ def copy_database(source,destination):
     fd,tmp=tempfile.mkstemp(prefix=".prettydarts-",suffix=".sqlite3",dir=dst.parent)
     os.close(fd)
     try:
-        with sqlite3.connect(src.as_uri()+"?mode=ro",uri=True,timeout=10) as source_db,sqlite3.connect(tmp,timeout=10) as copy:
+        with closing(sqlite3.connect(src.as_uri()+"?mode=ro",uri=True,timeout=10)) as source_db,closing(sqlite3.connect(tmp,timeout=10)) as copy:
             source_db.backup(copy)
+            copy.execute("PRAGMA journal_mode=DELETE")
             schema=verify(copy)
+            copy.commit()
+        with open(tmp,"rb") as handle:
+            os.fsync(handle.fileno())
         # Never replace an existing destination, even if another process raced.
         os.link(tmp,dst)
         return schema
