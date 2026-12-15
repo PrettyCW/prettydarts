@@ -2,7 +2,7 @@ FROM python:3.12-slim AS base
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py x01.py live.py history.py analytics.py practice.py modes.py community.py backup_db.py qa_runtime.py prod_backup.py ./
+COPY app.py x01.py live.py history.py analytics.py practice.py modes.py community.py backup_db.py qa_runtime.py prod_backup.py activity.py ./
 COPY static static
 
 FROM base AS qa
