@@ -12,6 +12,7 @@ TARGETS=["15","16","17","18","19","20","BULL"]
 VERSION=1
 
 class Create(Model):
+    dart_type:Literal["unspecified","bar","metal"]="unspecified"
     key:str=Field(min_length=16,max_length=100)
     game:Literal["cricket","cutthroat","count_up","clock"]
     guests:list[str]=Field(default_factory=list,max_length=15)
@@ -158,7 +159,7 @@ def install(site,db,require,csrf_check):
     def snap(c,row):
         s=json.loads(row["state_json"])
         recent=[dict(id=v["id"],player=v["player"],**json.loads(v["result_json"])["visit"]) for v in c.execute("SELECT * FROM (SELECT * FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id DESC LIMIT 12) ORDER BY id",(row["id"],))]
-        return dict(id=row["id"],game=row["game_mode"],name=GAMES[row["game_mode"]],names=json.loads(row["names_json"]),status=row["status"],
+        return dict(id=row["id"],dart_type=row["dart_type"],game=row["game_mode"],name=GAMES[row["game_mode"]],names=json.loads(row["names_json"]),status=row["status"],
                     revision=row["revision"],version=row["rule_version"],state=s,recent=recent)
     @site.get("/api/games")
     def listing(request:Request,page:int=Query(1,ge=1,le=1000000)):
@@ -168,14 +169,14 @@ def install(site,db,require,csrf_check):
             where="owner_id=? AND game_mode IN (?,?,?,?)"
             total=c.execute("SELECT count(*) FROM matches WHERE "+where,args).fetchone()[0]
             rows=c.execute("SELECT * FROM matches WHERE "+where+" ORDER BY status='active' DESC,updated_at DESC,id DESC LIMIT 25 OFFSET ?",[*args,(page-1)*25]).fetchall()
-            return dict(total=total,page=page,items=[dict(id=r["id"],game=r["game_mode"],name=GAMES[r["game_mode"]],names=json.loads(r["names_json"]),status=r["status"]) for r in rows])
+            return dict(total=total,page=page,items=[dict(id=r["id"],dart_type=r["dart_type"],game=r["game_mode"],name=GAMES[r["game_mode"]],names=json.loads(r["names_json"]),status=r["status"]) for r in rows])
     @site.post("/api/games",status_code=201)
     def create(request:Request,body:Create):
         a=check(request);names=[a["display_name"]]+[x.strip() for x in body.guests]
         if any(not n or len(n)>50 for n in names):raise HTTPException(422,"Invalid player name")
         try:r=rules_for(body,len(names))
         except RuleError as e:raise HTTPException(422,str(e))
-        h=digest(body.model_dump())
+        h=digest(body.model_dump(exclude={"dart_type"} if body.dart_type=="unspecified" else set()))
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
             old=c.execute("SELECT * FROM matches WHERE owner_id=? AND create_key=?",(a["id"],body.key)).fetchone()
@@ -183,8 +184,8 @@ def install(site,db,require,csrf_check):
                 if old["create_hash"]!=h or old["game_mode"] not in GAMES:raise HTTPException(409,"Creation key reused")
                 return snap(c,old)
             now=int(time.time())
-            mid=c.execute("""INSERT INTO matches(owner_id,game_mode,rule_version,created_at,updated_at,played_at,state_json,names_json,status,create_key,create_hash)
-              VALUES(?,?,?,?,?,?,?,?,'active',?,?)""",(a["id"],body.game,VERSION,now,now,now,encode(initial(r)),encode(names),body.key,h)).lastrowid
+            mid=c.execute("""INSERT INTO matches(owner_id,game_mode,rule_version,created_at,updated_at,played_at,state_json,names_json,status,create_key,create_hash,dart_type)
+              VALUES(?,?,?,?,?,?,?,?,'active',?,?,?)""",(a["id"],body.game,VERSION,now,now,now,encode(initial(r)),encode(names),body.key,h,body.dart_type)).lastrowid
             return snap(c,own(c,a["id"],mid))
     @site.get("/api/games/{mid}")
     def get(request:Request,mid:int):
@@ -226,12 +227,12 @@ def install(site,db,require,csrf_check):
     def abandon(request:Request,mid:int,body:Action):return mutate(request,mid,body,"abandon")
     @site.get("/api/game-stats")
     def stats(request:Request,game:Literal["cricket","cutthroat","count_up","clock"]="cricket",
-              rounds:int=Query(10,ge=1,le=99),ring:Literal["any","S","D","T"]="any",n:int=20):
+              rounds:int=Query(10,ge=1,le=99),ring:Literal["any","S","D","T"]="any",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all"):
         a=require(request)
         if n not in (5,10,20,50,100,250):raise HTTPException(422,"Invalid window")
         with db() as c:
-            rows=c.execute("SELECT state_json FROM matches WHERE owner_id=? AND game_mode=? AND status='completed' AND rule_version=? ORDER BY coalesce(played_at,created_at),id",(a["id"],game,VERSION)).fetchall()
+            rows=c.execute("SELECT state_json FROM matches WHERE owner_id=? AND game_mode=? AND status='completed' AND rule_version=? AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at),id",(a["id"],game,VERSION,dart_type,dart_type)).fetchall()
             states=[json.loads(row["state_json"]) for row in rows]
         states=[s for s in states if (game!="count_up" or s["rules"]["rounds"]==rounds) and (game!="clock" or s["rules"]["ring"]==ring)]
-        return dict(game=game,version=VERSION,rounds=rounds if game=="count_up" else None,ring=ring if game=="clock" else None,
+        return dict(game=game,dart_type=dart_type,version=VERSION,rounds=rounds if game=="count_up" else None,ring=ring if game=="clock" else None,
                     current=aggregate(states[-n:]),previous=aggregate(states[max(0,len(states)-2*n):max(0,len(states)-n)]),lifetime=aggregate(states))
