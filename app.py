@@ -17,6 +17,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from live import MIGRATION, install as install_live
+from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -79,7 +80,12 @@ def create_app(db_path=None, base_path=None, secure=None):
                 for sql in MIGRATION:
                     c.execute(sql)
                 c.execute("PRAGMA user_version=2")
-            elif version != 2:
+                version = 2
+            if version == 2:
+                for sql in HISTORY_MIGRATION:
+                    c.execute(sql)
+                c.execute("PRAGMA user_version=3")
+            elif version != 3:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -270,6 +276,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         return redirect("/settings")
 
     install_live(site, db, require, csrf_check)
+    install_history(site, db, require, csrf_check)
 
     @site.get("/play")
     def play(request: Request):
@@ -278,6 +285,14 @@ def create_app(db_path=None, base_path=None, secure=None):
             return redirect("/login")
         body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/play.js")}" defer></script>'
         return page("Play",body,a)
+
+    @site.get("/history")
+    def history(request: Request):
+        a=session(request)
+        if not a:
+            return redirect("/login")
+        body=f'<div id="history" data-base="{url("")}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"></div><script src="{url("/static/history.js")}" defer></script>'
+        return page("History",body,a)
 
     def placeholder(title):
         def endpoint(request: Request):
@@ -290,7 +305,7 @@ def create_app(db_path=None, base_path=None, secure=None):
             return page(title, content, a)
         return endpoint
 
-    for name in ("Practice","History","Stats","More"):
+    for name in ("Practice","Stats","More"):
         site.add_api_route("/"+name.lower(), placeholder(name), methods=["GET"], name=name.lower())
 
     @root.middleware("http")
