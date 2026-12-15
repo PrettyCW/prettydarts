@@ -13,13 +13,13 @@ def privacy(c,h,public=True,ranked=True):
     return c.post(C+"/privacy",headers=h,json={"public_profile":public,"leaderboard_opt_in":ranked})
 def social(c,h,target,action):
     return c.post(C+"/friends",headers=h,json={"target":target,"action":action})
-def nine_legs(c,h,n=50):
+def nine_legs(c,h,n=50,**kwargs):
     visits=[]
     for _ in range(n):
         visits.extend([{"player":0,"mode":"dart","darts":["T20"]*3},
                        {"player":0,"mode":"dart","darts":["T20"]*3},
                        {"player":0,"mode":"dart","darts":["T20","T19","D12"],"checkout_attempts":1}])
-    r=post(c,h,"detailed",legs=n,visits=visits)
+    r=post(c,h,"detailed",legs=n,visits=visits,**kwargs)
     assert r.status_code==201,r.text
     return r.json()
 
@@ -126,7 +126,7 @@ def test_profile_progression_privacy_coverage_and_rule_scope(tmp_path):
         m=nine_legs(a,h,2)
         with sqlite3.connect(path) as db:
             db.execute("UPDATE matches SET dart_type='bar' WHERE id=?",(m["id"],))
-        other=nine_legs(a,h,1)
+        other=nine_legs(a,h,1,key="profile-history-metal-01")
         with sqlite3.connect(path) as db:
             db.execute("UPDATE matches SET dart_type='metal' WHERE id=?",(other["id"],))
         assert privacy(a,h,True,False).status_code==200
