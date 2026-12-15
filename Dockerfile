@@ -1,11 +1,21 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 WORKDIR /app
-COPY requirements-dev.txt requirements.txt ./
-RUN pip install --no-cache-dir -r requirements-dev.txt
-COPY app.py x01.py live.py history.py analytics.py practice.py modes.py community.py ./
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app.py x01.py live.py history.py analytics.py practice.py modes.py community.py backup_db.py qa_runtime.py ./
 COPY static static
+
+FROM base AS qa
+COPY requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt 'playwright>=1.50,<2'
 COPY tests tests
-RUN python -m pytest -q
+COPY qa qa
+RUN python -m pytest -q -s tests
+RUN python -m playwright install --with-deps chromium
+RUN PYTHONPATH=/app:/app/tests python -m pytest -q -s qa/test_browser.py && touch /tmp/qa-passed
+
+FROM base AS runtime
+COPY --from=qa /tmp/qa-passed /app/qa-passed
 ENV PRETTYDARTS_BASE_PATH=/prettydarts
 ENV PRETTYDARTS_DB=/data/prettydarts.sqlite3
 CMD ["sh","-c","exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-8000}"]
