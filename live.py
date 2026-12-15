@@ -83,6 +83,7 @@ def install(site,db,require,csrf_check):
         return a
 
     def snapshot(c,row):
+        if not row["game_mode"].isdigit():raise HTTPException(404,"X01 match not found")
         if not row["state_json"]:return {"id":row["id"],"status":row["status"]}
         if row["source"]=="manual_summary":raise HTTPException(409,"Summary is available in History")
         state=state_from(row["state_json"])
@@ -117,7 +118,7 @@ def install(site,db,require,csrf_check):
         a=require(request)
         with db() as c:
             rows=c.execute("""SELECT id,game_mode,status,revision,updated_at,names_json FROM matches
-            WHERE owner_id=? AND source='live' AND status IN ('active','completed','abandoned')
+            WHERE owner_id=? AND source='live' AND game_mode GLOB '[0-9]*' AND status IN ('active','completed','abandoned')
             ORDER BY status='active' DESC,updated_at DESC,id DESC LIMIT 100""",(a["id"],)).fetchall()
             return [dict(id=r["id"],game_mode=r["game_mode"],status=r["status"],revision=r["revision"],
                          updated_at=r["updated_at"],names=json.loads(r["names_json"])) for r in rows]
@@ -161,6 +162,7 @@ def install(site,db,require,csrf_check):
                 if prior["draft_json"] and prior["revision"]==row["revision"]:response["reopened"]=json.loads(prior["draft_json"])
                 return response
             if row["revision"]!=body.revision:raise HTTPException(409,"Match changed; reload")
+            if not row["game_mode"].isdigit():raise HTTPException(404,"X01 match not found")
             if row["source"]!="live" or row["status"]!="active":raise HTTPException(409,"Match is not active")
             state=state_from(row["state_json"])
             rev=row["revision"]+1
