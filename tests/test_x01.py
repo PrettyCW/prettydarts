@@ -72,8 +72,9 @@ def test_aggregate_double_in():
     assert v.after==initial(r) and v.credited==0
     with pytest.raises(RuleError):
         score_total(r,initial(r),1)
+    assert score_total(r,initial(r),60,raw_score=60,opening_double="D19").credited == 60
     with pytest.raises(RuleError):
-        score_total(r,initial(r),60,raw_score=60,opening_double="D19")
+        score_total(r,initial(r),60,raw_score=59,opening_double="D19")
 
 
 @pytest.mark.parametrize("out,remaining,darts,won", [
