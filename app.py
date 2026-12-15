@@ -1,0 +1,307 @@
+"""PrettyDarts v0.1.0 foundation."""
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import sqlite3
+import time
+from contextlib import asynccontextmanager, contextmanager
+from html import escape
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+PASSWORDS = PasswordHasher()
+DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
+SESSION = "prettydarts_session"
+CSRF = "prettydarts_csrf"
+TTL = 7 * 86400
+SCHEMA = (
+    """CREATE TABLE accounts (
+       id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+       password_hash TEXT NOT NULL, display_name TEXT NOT NULL,
+       timezone TEXT NOT NULL DEFAULT 'UTC', scoring_mode TEXT NOT NULL DEFAULT 'dart'
+       CHECK(scoring_mode IN ('dart','total')), public_profile INTEGER NOT NULL DEFAULT 0
+       CHECK(public_profile IN (0,1)), created_at INTEGER NOT NULL)""",
+    """CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL
+       REFERENCES accounts(id) ON DELETE CASCADE, csrf TEXT NOT NULL, expires_at INTEGER NOT NULL)""",
+    "CREATE INDEX sessions_expiry ON sessions(expires_at)",
+    "CREATE TABLE auth_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_start INTEGER NOT NULL)",
+    """CREATE TABLE matches (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES accounts(id),
+       game_mode TEXT NOT NULL, rule_version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)""",
+    "CREATE INDEX matches_owner ON matches(owner_id,id)"
+)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_app(db_path=None, base_path=None, secure=None):
+    db_path = Path(db_path or os.getenv("PRETTYDARTS_DB", "data/prettydarts.sqlite3"))
+    prefix = os.getenv("PRETTYDARTS_BASE_PATH", "/prettydarts") if base_path is None else base_path
+    if prefix and not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)+", prefix):
+        raise ValueError("Invalid base path")
+    secure = os.getenv("PRETTYDARTS_SECURE_COOKIES", "1") != "0" if secure is None else secure
+    cookie_path = prefix or "/"
+
+    @contextmanager
+    def db():
+        conn = sqlite3.connect(db_path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with db() as c:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("BEGIN IMMEDIATE")
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                for sql in SCHEMA:
+                    c.execute(sql)
+                c.execute("PRAGMA user_version=1")
+            elif version != 1:
+                raise RuntimeError("Unsupported database schema")
+        yield
+
+    root = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    site = FastAPI(docs_url=None, redoc_url=None, openapi_url=None) if prefix else root
+    site.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+
+    def url(path):
+        return prefix + path
+
+    def cookie(response, name, value, age):
+        response.set_cookie(name, value, max_age=age, path=cookie_path,
+                            secure=secure, httponly=True, samesite="lax")
+
+    def session(request):
+        raw = request.cookies.get(SESSION, "")
+        if not raw or len(raw) > 128:
+            return None
+        with db() as c:
+            return c.execute("""SELECT a.*, s.csrf, s.expires_at FROM accounts a
+                JOIN sessions s ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?""",
+                (digest(raw), int(time.time()))).fetchone()
+
+    def require(request):
+        account = session(request)
+        if account is None:
+            raise HTTPException(401, "Sign in required")
+        return account
+
+    def csrf_check(request, submitted, account=None):
+        expected = account["csrf"] if account is not None else request.cookies.get(CSRF, "")
+        if not expected or not submitted or not hmac.compare_digest(expected.encode(), submitted.encode()):
+            raise HTTPException(403, "Invalid CSRF token")
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            raise HTTPException(403, "Cross-site request")
+
+    def throttle(request, username, action):
+        now = int(time.time())
+        ip = request.client.host if request.client else "unknown"
+        keys = [(action + ":ip:" + ip, 50), (action + ":user:" + username.lower(), 8)]
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("DELETE FROM auth_limits WHERE window_start<=?", (now - 600,))
+            for key, limit in keys:
+                row = c.execute("SELECT attempts FROM auth_limits WHERE key=?", (key,)).fetchone()
+                if row and row["attempts"] >= limit:
+                    raise HTTPException(429, "Too many attempts; try again later")
+            for key, _ in keys:
+                c.execute("""INSERT INTO auth_limits VALUES(?,1,?)
+                    ON CONFLICT(key) DO UPDATE SET attempts=attempts+1""", (key, now))
+
+    def redirect(path):
+        return RedirectResponse(url(path), status_code=303)
+
+    def page(title, body, account=None):
+        links = " ".join(f'<a href="{url(p)}">{label}</a>' for p, label in
+                         [("/", "Home"), ("/play", "Play"), ("/practice", "Practice"),
+                          ("/history", "History"), ("/stats", "Stats"), ("/more", "More")])
+        auth = (f'<form method="post" action="{url("/logout")}"><input type="hidden" name="csrf" value="{account["csrf"]}"><button>Sign out</button></form>'
+                if account else f'<a href="{url("/login")}">Sign in</a> · <a href="{url("/register")}">Register</a>')
+        return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} · PrettyDarts</title>
+<link rel="stylesheet" href="{url('/static/site.css')}"></head><body><header><strong>PrettyDarts</strong><nav>{links}</nav>{auth}</header>
+<main><h1>{escape(title)}</h1>{body}</main></body></html>""")
+
+    def auth_form(kind, request):
+        if session(request):
+            return redirect("/")
+        token = secrets.token_urlsafe(32)
+        label = "Register" if kind == "register" else "Sign in"
+        extra = '<label>Display name<input name="display_name" maxlength="50" required></label>' if kind == "register" else ""
+        autocomplete = "new-password" if kind == "register" else "current-password"
+        response = page(label, f'<form method="post" action="{url("/"+kind)}"><input type="hidden" name="csrf" value="{token}"><label>Username<input name="username" maxlength="32" autocomplete="username" required></label>{extra}<label>Password<input type="password" name="password" maxlength="128" autocomplete="{autocomplete}" required></label><button>{label}</button></form>')
+        cookie(response, CSRF, token, 1800)
+        return response
+
+    def login_response(request, account_id):
+        token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        now = int(time.time())
+        with db() as c:
+            c.execute("DELETE FROM sessions WHERE expires_at<=? OR token_hash=?", (now, digest(request.cookies.get(SESSION, ""))))
+            c.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(token), account_id, csrf, now+TTL))
+        response = redirect("/")
+        cookie(response, SESSION, token, TTL)
+        response.delete_cookie(CSRF, path=cookie_path, secure=secure, httponly=True, samesite="lax")
+        return response
+
+    @root.get("/health")
+    def health():
+        with db() as c:
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+        return {"status": "ok", "version": "0.1.0", "schema": version}
+
+    if prefix:
+        site.add_api_route("/health", health, methods=["GET"])
+
+    @site.get("/")
+    def home(request: Request):
+        a = session(request)
+        body = f'<p>Welcome, {escape(a["display_name"])}.</p>' if a else '<p>Track your darts, practice and progress.</p>'
+        return page("Home", body + "<p>Foundation release. Live scoring and statistics are upcoming.</p>", a)
+
+    @site.get("/register")
+    def registration(request: Request):
+        return auth_form("register", request)
+
+    @site.get("/login")
+    def signin(request: Request):
+        return auth_form("login", request)
+
+    @site.post("/register")
+    def register(request: Request, username: str = Form(...), display_name: str = Form(...),
+                 password: str = Form(...), csrf: str = Form(...)):
+        csrf_check(request, csrf)
+        username, display_name = username.strip().lower(), display_name.strip()
+        if not re.fullmatch(r"[a-z0-9_]{3,32}", username) or not 1 <= len(display_name) <= 50 or not 12 <= len(password) <= 128:
+            raise HTTPException(422, "Username: 3–32 letters/numbers/underscores; password: 12–128 characters; display name required")
+        throttle(request, username, "register")
+        encoded = PASSWORDS.hash(password)
+        try:
+            with db() as c:
+                cur = c.execute("INSERT INTO accounts(username,password_hash,display_name,created_at) VALUES(?,?,?,?)",
+                                (username, encoded, display_name, int(time.time())))
+                account_id = cur.lastrowid
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "Username unavailable")
+        return login_response(request, account_id)
+
+    @site.post("/login")
+    def login(request: Request, username: str = Form(...), password: str = Form(...), csrf: str = Form(...)):
+        csrf_check(request, csrf)
+        username = username.strip().lower()
+        if not re.fullmatch(r"[a-z0-9_]{3,32}", username) or len(password)>128:
+            raise HTTPException(401, "Invalid credentials")
+        throttle(request, username, "login")
+        with db() as c:
+            a = c.execute("SELECT * FROM accounts WHERE username=?", (username,)).fetchone()
+        try:
+            valid = PASSWORDS.verify(a["password_hash"] if a else DUMMY_HASH, password)
+        except VerificationError:
+            valid = False
+        if not a or not valid:
+            raise HTTPException(401, "Invalid credentials")
+        if PASSWORDS.check_needs_rehash(a["password_hash"]):
+            with db() as c:
+                c.execute("UPDATE accounts SET password_hash=? WHERE id=? AND password_hash=?",
+                          (PASSWORDS.hash(password), a["id"], a["password_hash"]))
+        return login_response(request, a["id"])
+
+    @site.post("/logout")
+    def logout(request: Request, csrf: str = Form(...)):
+        a = require(request)
+        csrf_check(request, csrf, a)
+        with db() as c:
+            c.execute("DELETE FROM sessions WHERE token_hash=?", (digest(request.cookies[SESSION]),))
+        response = redirect("/")
+        response.delete_cookie(SESSION, path=cookie_path, secure=secure, httponly=True, samesite="lax")
+        return response
+
+    @site.get("/api/me")
+    def me(request: Request):
+        a = require(request)
+        return {key: a[key] for key in ("id","username","display_name","timezone","scoring_mode","public_profile")}
+
+    @site.get("/settings")
+    def settings(request: Request):
+        a = session(request)
+        if not a:
+            return redirect("/login")
+        selected = lambda value: "selected" if a["scoring_mode"] == value else ""
+        return page("Settings", f'<form method="post" action="{url("/settings")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Display name<input name="display_name" maxlength="50" value="{escape(a["display_name"], quote=True)}" required></label><label>Timezone<input name="timezone" value="{escape(a["timezone"], quote=True)}" required></label><label>Scoring preference<select name="scoring_mode"><option value="dart" {selected("dart")}>Individual darts</option><option value="total" {selected("total")}>Visit total</option></select></label><button>Save</button></form><p>Profiles are private. Public sharing is upcoming.</p>', a)
+
+    @site.post("/settings")
+    def save_settings(request: Request, display_name: str = Form(...), timezone: str = Form(...),
+                      scoring_mode: str = Form(...), csrf: str = Form(...)):
+        a = require(request)
+        csrf_check(request, csrf, a)
+        display_name = display_name.strip()
+        if not 1 <= len(display_name)<=50 or scoring_mode not in ("dart","total") or len(timezone)>100:
+            raise HTTPException(422, "Invalid settings")
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(422, "Invalid timezone")
+        with db() as c:
+            c.execute("UPDATE accounts SET display_name=?,timezone=?,scoring_mode=? WHERE id=?",
+                      (display_name, timezone, scoring_mode, a["id"]))
+        return redirect("/settings")
+
+    @site.get("/api/matches/{match_id}")
+    def match(request: Request, match_id: int):
+        a = require(request)
+        with db() as c:
+            row = c.execute("SELECT * FROM matches WHERE id=? AND owner_id=?", (match_id,a["id"])).fetchone()
+        if row is None:
+            raise HTTPException(404, "Match not found")
+        return dict(row)
+
+    def placeholder(title):
+        def endpoint(request: Request):
+            a = session(request)
+            if not a:
+                return redirect("/login")
+            content = '<p>Coming in a later milestone. No sample scores are displayed.</p>'
+            if title == "More":
+                content = f'<a href="{url("/settings")}">Settings</a><p>Players, friends and leaderboards are upcoming.</p>'
+            return page(title, content, a)
+        return endpoint
+
+    for name in ("Play","Practice","History","Stats","More"):
+        site.add_api_route("/"+name.lower(), placeholder(name), methods=["GET"], name=name.lower())
+
+    @root.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    if prefix:
+        root.mount(prefix, site)
+        @root.get("/")
+        @root.get(prefix)
+        def canonical():
+            return redirect("/")
+    return root
+
+
+app = create_app()

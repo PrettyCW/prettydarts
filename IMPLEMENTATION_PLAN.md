@@ -1,13 +1,13 @@
 # PrettyDarts — Implementation Plan
 
-Baseline: Design Canon v0.1 draft · No repository or deployment created by this plan.
+Baseline: Design Canon v0.1 draft · Repository initialized; production not deployed.
 
 ## Operating rules
 KISS. Preserve raw score granularity and rule versions. Never invent dart observations. Server-authoritative scoring. Commit implementation + regression tests + plan updates for each Honk in `PrettyCW/prettydarts` (default branch `main`). No production deployment without explicit approval. Never report unexecuted tests as passed. Use disposable QA before production; do not touch other PrettyUWU projects.
 
 | Honk | Milestone | Acceptance criteria | Status |
 |---|---|---|---|
-| 1 | Foundation | Repo, app skeleton, SQLite migrations, accounts, session security, navigation, health endpoint; auth and ownership tests | Planned |
+| 1 | Foundation | Repo, app skeleton, SQLite migrations, accounts, session security, navigation, health endpoint; auth and ownership tests | Implemented; validation pending |
 | 2 | X01 engine | Pure deterministic rules, legal score enumeration, straight/double in and out, master out, busts, sets/legs, score validation; comprehensive unit tests | Planned |
 | 3 | Live scoring | Mobile dual-mode input, multiplier preference, three dart slots, keypad, checkout prompts, undo, save/resume, local players and keyboard controls; integration tests | Planned |
 | 4 | History and corrections | Paginated history, manual summaries, detailed review, audited corrections, revision/idempotency, CSV/JSON export | Planned |
@@ -32,3 +32,6 @@ Create the new project only after repo access/visibility is established. Impleme
 ## Confirmed hosting route
 
 Canonical public URL: `https://prettyuwu.com/prettydarts`. Honk 1 must support a configurable application base path; QA must verify prefixed navigation, static assets, API URLs, auth redirects and cookie isolation before any explicitly approved production routing change. Do not modify unrelated PrettyUWU applications.
+
+## Honk 1 implementation
+Foundation code and seven regression tests committed. Tests must be executed and verified before closing Honk 1. Play/practice/history/stats are placeholders only; no production routing changed.
