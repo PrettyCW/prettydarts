@@ -21,7 +21,7 @@ function practiceReport(d){return compare(d.name+" · Practice",[["Sessions","se
 function modeReport(d){return compare(label(categories,d.game)+" · Matches",[["Sessions","matches"],...(d.game==="count_up"?[["3-dart average","average"],["Best score","best_score"],["Points","points"]]:d.game==="clock"?[["Target hit %","target_pct"],["Fewest darts","best_clock_darts"]]:[["Marks / 3 darts","marks_per_round"],["Raw marks / 3 darts","raw_marks_per_round"],["Points","points"]]),["Darts","darts"],["Visits","visits"],["Exact individual darts","exact_darts"],["Competitive wins","wins"],["Win %","win_pct"],["Draws","draws"],["Losses","losses"]],d)}
 async function render(){
  const current=++seq;save();
- root.innerHTML=buttons("view",[["overview","Overview"],["graphs","Graphs"],["history","History"]],tab)+buttons("game",categories,game)+(tab!=="history"?buttons("period",[[10,"Last 10"],[20,"Last 20"],[50,"Last 50"],["career","Career"]],period):"")+'<details class="panel setup advanced hub-filters"><summary>Filters · '+esc(label(equipment,dartType))+'</summary>'+buttons("equipment",equipment,dartType)+(game==="count_up"?'<label>Match rounds<input id="hub-rounds" type="number" min="1" max="99" value="'+rounds+'"></label><button type="button" data-apply>Apply</button>':game==="clock"?'<label>Required ring<select id="hub-ring">'+[["any","Any"],["S","Single"],["D","Double"],["T","Triple"]].map(([v,l])=>'<option value="'+v+'" '+(v===ring?"selected":"")+'>'+l+'</option>').join("")+'</select></label><button type="button" data-apply>Apply</button>':"")+'</details><div id="hub-content" aria-live="polite"><p>Loading…</p></div>';
+ root.innerHTML=buttons("view",[["overview","Overview"],["graphs","Graphs"],["history","History"]],tab)+buttons("game",categories,game)+(tab!=="history"&&game!=="all"?buttons("period",[[10,"Last 10"],[20,"Last 20"],[50,"Last 50"],["career","Career"]],period):"")+'<details class="panel setup advanced hub-filters"><summary>Filters · '+esc(label(equipment,dartType))+'</summary>'+buttons("equipment",equipment,dartType)+(game==="count_up"?'<label>Match rounds<input id="hub-rounds" type="number" min="1" max="99" value="'+rounds+'"></label><button type="button" data-apply>Apply</button>':game==="clock"?'<label>Required ring<select id="hub-ring">'+[["any","Any"],["S","Single"],["D","Double"],["T","Triple"]].map(([v,l])=>'<option value="'+v+'" '+(v===ring?"selected":"")+'>'+l+'</option>').join("")+'</select></label><button type="button" data-apply>Apply</button>':"")+'</details><div id="hub-content" aria-live="polite"><p>Loading…</p></div>';
  const out=root.querySelector("#hub-content");out.dataset.base=base;out.dataset.csrf=root.dataset.csrf;out.dataset.timezone=root.dataset.timezone;
  if(tab==="history"){window.PrettyHistory(out,{category:game,dartType,...(detail||{})});detail=null;return}
  if(tab==="graphs"){
@@ -49,7 +49,7 @@ async function render(){
         const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n});if(current!==seq)return;h+=practiceReport(p);
       }
     }
-    out.innerHTML=h+panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');
+    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');out.innerHTML=game==="all"?recent+h:h+recent;
  }catch(e){if(current===seq)out.textContent=e.message}
 }
 root.addEventListener("click",e=>{
