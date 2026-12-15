@@ -104,7 +104,7 @@ def bounds(period,tz,after=None,before=None,now=None):
     return tuple(int(datetime.combine(d,datetime.min.time(),tzinfo=tz).timestamp()) for d in (start,end,prev))
 
 def flatten(matches):
-    return [dict(**leg,match_id=m["id"],played_at=m["played_at"],source=m["source"],rules=m["rules"],competitive=len(m["names"])>1)
+    return [dict(**leg,match_id=m["id"],played_at=m["played_at"],source=m["source"],rules=m["rules"],competitive=len(m["names"])>1,dart_type=m.get("dart_type","unspecified"))
             for m in matches for leg in m["legs"]]
 
 def tally(legs,matches):
@@ -234,9 +234,79 @@ def report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None)
         records=records_for(detailed,all_legs),trend=list(trend),trend_total=len(selected),unit=unit,period=period,window=n)
 
 
+
+class CheckoutFacts:
+    """Bounded checkout facts. Confirmed finish is not declared dart intent."""
+    def __init__(self):
+        self.counts=Counter()
+        self.scores=defaultdict(Counter)
+        self.segments=Counter()
+        self.recent=deque(maxlen=20)
+        self.highest=None
+        self.shortest=None
+
+    def visit(self,leg,v,index,eligible):
+        if eligible:
+            score=v["before"]["remaining"]
+            s=self.scores[score]
+            s["eligible"]+=1
+            s["finishes"]+=int(v["checkout"])
+            if v["checkout_attempts"] is not None:
+                s["declared_visits"]+=1
+                s["attempts"]+=v["checkout_attempts"]
+                s["declared_finishes"]+=int(v["checkout"])
+        if not v["checkout"]:return
+        self.counts["finishes"]+=1
+        segment=v.get("finishing_segment")
+        if segment in SEGMENTS and segment!="MISS":
+            self.segments[segment]+=1
+            self.counts["known_segments"]+=1
+            self.counts["double_finishes"]+=int(segment in DOUBLES)
+        else:segment=None
+        count=v["dart_count"]
+        self.counts["known_counts"]+=int(count is not None)
+        row=dict(match_id=leg["match_id"],played_at=leg["played_at"],source=leg["source"],
+                 dart_type=leg.get("dart_type","unspecified"),leg=leg["index"]+1,
+                 set_number=leg["set_number"]+1,visit=index,
+                 score=v["before"]["remaining"],segment=segment,darts=count,
+                 attempts=v["checkout_attempts"],granularity=v["source"])
+        self.recent.append(row)
+        if self.highest is None or row["score"]>self.highest["score"]:self.highest=row
+        if count is not None and (self.shortest is None or count<self.shortest["darts"]):self.shortest=row
+
+    def merge(self,other):
+        self.counts.update(other.counts)
+        self.segments.update(other.segments)
+        for score,c in other.scores.items():self.scores[score].update(c)
+        self.recent.extend(other.recent)
+        if other.highest is not None and (self.highest is None or other.highest["score"]>self.highest["score"]):
+            self.highest=other.highest
+        if other.shortest is not None and (self.shortest is None or other.shortest["darts"]<self.shortest["darts"]):
+            self.shortest=other.shortest
+
+    def result(self):
+        c=self.counts
+        def score_row(score,s):
+            return dict(score=score,eligible=s["eligible"],finishes=s["finishes"],
+                        visit_pct=ratio(s["finishes"],s["eligible"],100),
+                        declared_visits=s["declared_visits"],attempts=s["attempts"],
+                        declared_finishes=s["declared_finishes"],
+                        attempt_pct=ratio(s["declared_finishes"],s["attempts"],100))
+        return dict(finishes=c["finishes"],known_segments=c["known_segments"],
+                    double_finishes=c["double_finishes"],known_counts=c["known_counts"],
+                    segments=[dict(segment=s,finishes=self.segments[s],
+                                   share=ratio(self.segments[s],c["known_segments"],100),
+                                   double=s in DOUBLES)
+                              for s in sorted(set(self.segments)|DOUBLES,
+                                              key=lambda s:(s not in DOUBLES,SEGMENTS[s],s))],
+                    scores=[score_row(score,s) for score,s in sorted(self.scores.items())],
+                    recent=list(reversed(self.recent)),highest=self.highest,shortest=self.shortest,
+                    target_known_darts=0,target_accuracy=None)
+
 class Totals:
     """Exact additive sufficient statistics; memory independent of career length."""
-    def __init__(self):
+    def __init__(self, checkout=False):
+        self.checkout=CheckoutFacts() if checkout else None
         self.c=Counter()
         self.segments=Counter()
         self.full=Counter()
@@ -257,7 +327,7 @@ class Totals:
             if p is not None:c[f"prefix_{n}"]+=p;c[f"prefix_n_{n}"]+=1
         if l["winner"]==0 and v and all(x["dart_count"] is not None for x in v):
             c["winning_legs"]+=1;c["win_darts"]+=sum(x["dart_count"] for x in v)
-        for x in v:
+        for index,x in enumerate(v,1):
             count=x["dart_count"];p=x["credited"];c["visits"]+=1;c["credited_points"]+=p
             if count is not None:
                 c["known_visits"]+=1;c["known_darts"]+=count;c["known_count_points"]+=p
@@ -265,7 +335,9 @@ class Totals:
             if x["before"]["remaining"]>(170 if l["rules"]["out_rule"]=="double" else 180):
                 c["scoring_visits"]+=1
                 if count is not None:c["phase_points"]+=p;c["phase_darts"]+=count
-            c["checkout_eligible_visits"]+=known_finish(l["rules"],x)
+            eligible=known_finish(l["rules"],x)
+            c["checkout_eligible_visits"]+=eligible
+            if self.checkout is not None:self.checkout.visit(l,x,index,eligible)
             c["busts"]+=x["bust"]
             if x["checkout_attempts"] is not None:
                 c["attempt_known_visits"]+=1;c["checkout_attempts"]+=x["checkout_attempts"];c["attempt_finishes"]+=x["checkout"]
@@ -295,6 +367,7 @@ class Totals:
             self.streak=self.streak+o.streak if o.leading==o.c["competitive_matches"] else o.streak
         self.c.update(o.c);self.segments.update(o.segments);self.full.update(o.full)
         self.distribution.update(o.distribution);self.positions.update(o.positions)
+        if self.checkout is not None and o.checkout is not None:self.checkout.merge(o.checkout)
         if o.high is not None:self.high=o.high if self.high is None else max(self.high,o.high)
 
     def result(self):
@@ -384,9 +457,9 @@ class ChartSeries:
                 **{k:v for k,v in self.windows[self.n].result().items() if k!="average"}))
 
 class PeriodTotals:
-    def __init__(self, period, n):
-        self.current = Totals()
-        self.previous = Totals()
+    def __init__(self, period, n, checkout=False):
+        self.current = Totals(checkout)
+        self.previous = Totals(checkout)
         self.recent = deque(maxlen=2*n) if period == "last" else None
         self.n = n
 
@@ -460,8 +533,8 @@ def dart_comparison(darts):
                                       for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))])
     return dict(window=100,current=sample(current),previous=sample(previous))
 
-def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all",improvement=False):
-    periods=PeriodTotals(period,n);lifetime=Totals()
+def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all",improvement=False,checkout=False):
+    periods=PeriodTotals(period,n,checkout);lifetime=Totals(checkout)
     equipment={kind: PeriodTotals(period,n) for kind in ("bar","metal")} if compare_equipment else {}
     sm=SummaryTotals();ps=SummaryTotals();sl=SummaryTotals()
     summaries=deque(maxlen=2*n)
@@ -492,7 +565,7 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
             for leg in legs:
                 for visit in leg["visits"]:
                     observed.extend(visit["darts"] or ())
-        whole=Totals();whole.match(m)
+        whole=Totals(checkout and included);whole.match(m)
         for leg in legs:whole.leg(leg)
         if included:
             lifetime.merge(whole)
@@ -501,7 +574,7 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
         units=[(None,whole)] if unit=="match" else ((leg["index"]+1,leg) for leg in legs)
         for i,value in units:
             if unit=="match":fact=value
-            else:fact=Totals();fact.leg(value)
+            else:fact=Totals(checkout and included);fact.leg(value)
             if comparison is not None:comparison.add(fact,b)
             if not included:continue
             p=fact.c["known_count_points"];d=fact.c["known_darts"]
@@ -523,6 +596,10 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
     result_data=dict(current=result,previous=prior,lifetime=lifetime.result(),average_change=delta,
         summary_only=sm.result(),summary_previous=ps.result(),summary_lifetime=sl.result(),
         records=best,trend=list(trend),trend_total=selected,unit=unit,period=period,window=n)
+    if checkout:
+        result_data["checkout"]=dict(current=periods.current.checkout.result(),previous=periods.previous.checkout.result(),
+                                     lifetime=dict(finishes=lifetime.checkout.counts["finishes"],highest=lifetime.checkout.highest,
+                                                   shortest=lifetime.checkout.shortest))
     if series is not None:result_data["charts"]=list(series.points)
     if compare_equipment:result_data["equipment"]={kind: equipment_metrics(window,unit) for kind,window in equipment.items()}
     if improvement:
@@ -536,7 +613,7 @@ def install(site,db,require):
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",
               source:Literal["all","live","manual_detail","manual_summary"]="all",
               opponent:str=Query("",max_length=50),period:Literal["last","lifetime","week","month","year","custom"]="last",
-              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False,improvement:bool=False):
+              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False,improvement:bool=False,checkout:bool=False):
         a=require(request)
         if n not in WINDOWS:raise HTTPException(422,"Invalid rolling window")
         tz=ZoneInfo(a["timezone"])
@@ -545,9 +622,9 @@ def install(site,db,require):
             c.execute("BEGIN")
             records = iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,
                 dart_type="all" if compare_equipment else dart_type,
-                rule_version=RULE_VERSION if compare_equipment or improvement else None)
+                rule_version=RULE_VERSION if compare_equipment or improvement or checkout else None)
             result=stream_report(records,period,unit,n,lo,hi,prev,charts=charts,
-                compare_equipment=compare_equipment,dart_type=dart_type,improvement=improvement)
+                compare_equipment=compare_equipment,dart_type=dart_type,improvement=improvement,checkout=checkout)
         result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"],dart_type=dart_type)
-        if compare_equipment or improvement:result["filters"]["rule_version"]=RULE_VERSION
+        if compare_equipment or improvement or checkout:result["filters"]["rule_version"]=RULE_VERSION
         return result

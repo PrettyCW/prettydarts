@@ -70,6 +70,37 @@ function renderImprovement(d){
  }))+'</details>');
  return h;
 }
+
+function renderCheckout(d){
+ const a=d.checkout;if(!a)return "";
+ const c=a.current,p=a.previous,l=a.lifetime;
+ const date=r=>new Date(r.played_at*1000).toLocaleDateString(undefined,{timeZone:d.filters.timezone});
+ const pct=v=>fmt(v,"%");
+ const record=r=>r?[r.score,r.segment||"—",fmt(r.darts),date(r),r.source,dartLabel(r.dart_type)]:["—","—","—","—","—","—"];
+ const priorSegments=new Map(p.segments.map(s=>[s.segment,s]));
+ const priorScores=new Map(p.scores.map(s=>[s.score,s]));
+ const scores=new Map(c.scores.map(s=>[s.score,s]));
+ const keys=[...new Set([...scores.keys(),...priorScores.keys()])].sort((a,b)=>a-b);
+ const visitRate=s=>s?pct(s.visit_pct)+" ("+s.finishes+"/"+s.eligible+")":"—";
+ const attemptRate=s=>s?pct(s.attempt_pct)+" ("+s.declared_finishes+"/"+s.attempts+")":"—";
+ let h=panel("Checkout analysis",tiles([
+  ["Finishes",c.finishes,c.known_segments+" confirmed segments"],
+  ["Double finishes",c.double_finishes,"Includes inner bull; not accuracy"],
+  ["Double target accuracy",null,"No declared per-dart X01 targets"]
+ ])+'<p class="muted">Selected and preceding windows share the X01 rules, source and equipment filters. All darts combines equipment. Confirmed finishing segments from exact or total entry are counted; successful hits never imply intended targets.</p>');
+ h+=panel("Finishing segment frequency",'<p class="muted">'+c.known_segments+'/'+c.finishes+' selected and '+p.known_segments+'/'+p.finishes+' preceding finishes have a known segment. Share uses known finishing segments, not throws at a double.</p>'+
+ table(["Segment","Selected finishes / share","Previous finishes / share"],c.segments.map(s=>{const q=priorSegments.get(s.segment);return [s.segment,s.finishes+" / "+pct(s.share),(q?q.finishes:0)+" / "+pct(q?q.share:p.known_segments?0:null)]}))+
+ '<p class="muted">Double-specific attempt denominators are not recorded. Actual double accuracy is —.</p>');
+ h+=panel("Checkout efficiency by remaining score",'<p class="muted">Legal checkout at the start of a visit; misses and busts remain eligible. Declared-attempt rates use only visits with explicitly supplied attempt counts. Scores are never reconstructed.</p>'+
+ (keys.length?table(["Remaining","Selected visits","Previous visits","Selected attempts","Previous attempts","Declared visits (now / prior)"],keys.map(k=>{
+ const s=scores.get(k),q=priorScores.get(k);return [k,visitRate(s),visitRate(q),attemptRate(s),attemptRate(q),(s?s.declared_visits:0)+" / "+(q?q.declared_visits:0)];
+ })):'<p class="muted">No eligible checkout visits in these windows.</p>'));
+ h+=panel("Checkout personal records",'<p class="muted">Career within these filters; earliest recorded result wins a tie. Shortest refers to finishing visit, not the entire leg.</p>'+
+ table(["Record","Score","Segment","Darts","Date","Source","Equipment"],[["Highest checkout",...record(l.highest)],["Fewest darts in checkout",...record(l.shortest)]]));
+ h+=panel("Recent checkout history",'<p class="muted">Latest '+c.recent.length+' of '+c.finishes+' selected finishes · dates use account timezone. Full match details remain in Stats → History.</p>'+
+ (c.recent.length?table(["Date","Score","Segment","Darts","Attempts","Entry","Equipment"],c.recent.map(r=>[date(r),r.score,r.segment||"—",fmt(r.darts),fmt(r.attempts),r.granularity,dartLabel(r.dart_type)])):'<p class="muted">No recorded finishes.</p>'));
+ return h;
+}
 function renderGraphs(d){
  const c=d.current,unit=d.unit==="leg"?"legs":"matches";
  const points=d.charts||[];
@@ -98,6 +129,7 @@ function renderGraphs(d){
    h+='<p class="muted">Declared attempts and legal starting-visit opportunities have different denominators. Missing attempts remain unknown.</p>';
    h+=graphPanel("Darts per winning leg · rolling "+d.window,[["darts_per_win","Darts per win"]],{coverage:[["winning_legs","Wins with known dart counts"]]});
    h+=panel("Checkout length",'<div id="finish-chart"></div><p class="muted">Known dart counts only. Other checkouts are excluded from these bars.</p>');
+   h+=renderCheckout(d);
  }else if(chartGroup==="dartboard"){
    h+=panel("Dartboard frequency",'<div id="dartboard-frequency"></div>');
  }else if(chartGroup==="equipment"){
@@ -137,7 +169,7 @@ h+=panel("Competitive results",'<p class="muted">Solo games excluded. Match/set 
 h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"],Object.entries(d.records).map(([k,r])=>[k.replaceAll("_"," "),fmt(r.value),"#"+r.match_id,r.source+" · "+new Intl.DateTimeFormat(undefined,{timeZone:d.filters.timezone,dateStyle:"medium"}).format(new Date(r.played_at*1000))]))+'<p class="muted">Best match average requires at least three completed legs and complete dart counts.</p>');
 h+=panel("Summary-only records",'<p class="muted">Separate from detailed metrics. Rolling summary windows are independent; no inferred visits, legs or dart segments.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
 out.innerHTML=h}
-async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));if(selection.graphOnly){q.set("charts","true");q.set("compare_equipment","true");q.set("improvement","true");}const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
+async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));if(selection.graphOnly){q.set("charts","true");q.set("compare_equipment","true");q.set("improvement","true");q.set("checkout","true");}const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
 byId("stats-filter").addEventListener("submit",e=>{e.preventDefault();filters=Object.fromEntries(new FormData(e.target));if(selection.onFilters)selection.onFilters(filters);load()});
 load();
 };
