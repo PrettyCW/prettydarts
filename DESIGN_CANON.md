@@ -1,0 +1,128 @@
+# PrettyDarts — Design Canon
+
+Version: 0.1 · Draft for owner review · 2026-12-14
+
+## 1. Product identity
+
+PrettyDarts is an account-based, hardware-independent darts scoring, practice and career-statistics website. Every recorded dart, visit, leg, match and drill contributes to a player's history. The player must be able to use the site alone or with friends, without buying hardware or joining a league.
+
+Confirmed repository: `PrettyCW/prettydarts` (default branch `main`). Canonical public URL: `https://prettyuwu.com/prettydarts`. The repository exists; public routing and application deployment are not yet provisioned. The application must support the `/prettydarts` URL prefix, including static assets, API calls, authentication redirects and session-cookie isolation. Hosting and reverse-proxy configuration must be verified without disrupting other PrettyUWU projects.
+
+### Principles
+- KISS: one responsive scoring interface, shared components, minimal navigation.
+- Mobile-first; equally usable with a desktop keyboard.
+- Two interchangeable X01 entry modes: individual darts and visit total. No mandatory camera, diagram or target-entry workflow for routine play.
+- Preserve raw observations, never reconstruct unknown dart segments or intended targets.
+- Derive statistics from recorded facts; corrections must propagate.
+- No artificial cap on historical records. Privacy and export are first-class.
+- Match, leg, visit and dart are distinct units; practice and competitive results are independently filterable.
+
+## 2. Navigation and accounts
+
+Primary tabs: Home, Play, Practice, History, Stats, More. More contains Players, Leaderboards, Friends, Settings and (later) Competitions. Home shows recent form, resume-game action, personal records and quick play/practice. Registration/login/logout, unique account name, display name, timezone, preferred scoring mode and public-profile visibility. Private by default proposed; public profile and leaderboard participation opt-in. Guests may participate locally but are not linked to another account without consent. Guest data stays in the recording account's history; claiming guest results is a later feature.
+
+## 3. Play and scoring
+
+### X01 rules
+Starting scores 101, 170, 201, 301, 501, 701, 901; default 501 straight-in/double-out. Support solo, local multiplayer and first-to/best-of legs; optional sets and configurable starters. First-to N requires N wins; best-of N uses odd N and requires floor(N/2)+1 wins. Alternating leg starter is default. Straight-in, double-in, straight-out, double-out and master-out supported as rules; master-out accepts doubles or triples, including inner bull as a double. Outer bull = 25, inner bull = 50, miss = 0. Double-in requires the opening double to count; earlier throws in that leg are uncredited. For double/master-out, remainder 1 is bust; any negative remainder or zero with illegal finishing segment is bust. Straight-out may leave 1. A bust restores the visit's starting remainder and ends the visit. No throws after bust or checkout. If double-in was first achieved in a bust visit, restore the visit's starting opened state. Record actual thrown darts and credited points separately. A completed match is immutable except explicit audited correction; no silent edits.
+
+### Individual dart input (reference layout)
+Large remaining score and active player; leg/match averages, darts thrown and legs won. Three visible dart slots and visit total. Buttons 25, BULL, MISS above a 5-column x 4-row grid of numbers 1–20. Single/Double/Triple segmented toggle updates labels. Default multiplier behavior: reset to Single after each dart; optional persistent multiplier setting. Each tap records segment and multiplier. Show tentative remainder after each dart, checkout suggestions if legal, bust/checkout immediately. Undo removes last unconfirmed dart or reopens last confirmed visit. Next confirms a complete visit; optional auto-confirm after third dart, bust or checkout, off by default. Confirmed scores persist server-side; unconfirmed drafts may be saved locally. Explicit reset/abandon requires confirmation.
+
+### Visit-total input
+Numeric keypad, clear/backspace, Enter/Next, optional shortcuts (26, 41, 45, 60, 81, 85, 100, 140, 180). Validate against achievable scores from up to three legal darts, not merely 0–180. Normal visits use three darts. Checkout prompts for actual darts used (1–3), finishing segment where required, and optional number of intentional finishing attempts. Validate that a route consistent with start state, total, dart count and finishing segment exists. For double-in, prompt for opening double/credited total as necessary or use individual input. A legal checkout is confirmed, not presumed from the total. Explicit bust button accepts actual darts thrown; if unknown, retain unknown and flag statistical coverage. If the entry could represent more than one state (e.g. scored zero vs bust), require the user to distinguish them when needed. No inferred dart-level data is persisted from a total.
+
+Switch mode between visits freely. If a draft exists, require confirmation to discard or convert individual darts to a total; totals cannot be converted to known segments. Keep each visit's source and granularity. Exact dart entry is required for segment-specific drills and Cricket.
+
+### Checkout tracking
+A checkout attempt is an intentional attempt at a legal finishing segment from the current remainder. Ask for attempts at the end of relevant visits (including unsuccessful visits), with optional skip; never assume every double thrown was an attempt. A successful checkout is one successful attempt. Explicit zero attempts is distinct from unknown. Prompt only when a legal finish was possible during the visit; segment input can identify eligible states but cannot infer intent on a miss. For target accuracy, record declared intended segment per dart or use a drill's fixed target. Checkout route suggestions must never fabricate actual targets. Provide legal alternatives, favor fewer darts then conventional doubles; route ranking is configurable later.
+
+### Additional game modes
+Launch proposal: standard Cricket (15–20 + bull, 3 marks to close; singles/doubles/triples count 1/2/3; bull 1/2; extra marks score only against open opponents; win when closed and not behind), cutthroat Cricket (extra marks added to opponents still open; win when closed and not ahead in points; multiplayer), Count Up (fixed visits; highest points wins), Around the Clock (1–20 sequential, single/double/triple configurable). Specify Cricket ties as shared result unless match rules require tiebreak. Future: Shanghai, Killer, Halve-It, bot opponents, remote live matches. Cricket marks and X01 points are distinct statistics; do not combine them in scoring averages.
+
+## 4. Statistics contract
+
+Filters: lifetime, year, month, week, custom dates, last 5/10/20/50/100/250 completed matches or legs; optionally last N visits/darts and practice sessions. Default view: last 20 completed 501 double-out matches, with lifetime comparison. Sort by played-at UTC and stable ID; date windows use player timezone. Display sample count, rule/mode filters and coverage. Compare equal preceding nonoverlapping windows. Separate practice, competition, imported and self-entered sources by filter. Do not combine incompatible rule sets by default.
+
+| Metric | Definition |
+|---|---|
+| Points per dart (PPD) | sum credited points / sum actual darts thrown, over eligible records with known counts |
+| Three-dart average (3DA) | 3 × PPD; never mean of leg or match averages |
+| First 3/9/12 average | 3 × credited points within first N darts / actual darts within first N; only include legs with at least N known throws and complete coverage for prefix; count bust points as zero |
+| Scoring-phase average | 3 × credited points / actual darts for visits starting above maximum legal checkout for selected out rule; label as visit-based scoring phase |
+| Visit distribution | Count credited visit totals in 0, 1–59, 60–79, 80–99, 100–119, 120–139, 140–179, 180; busts separately flagged |
+| 100+/140+/180 | Counts and per 100 visits; cumulative thresholds explicitly labeled |
+| Bust rate | bust visits / confirmed visits |
+| Consistency | population standard deviation of credited full-visit scores; report sample size; exclude short finishes by default |
+| Darts per winning leg | actual darts thrown in completed winning legs with complete count |
+| Checkout % | successful checkouts / intentional legal finishing attempts for visits with complete attempt data |
+| Checkout visit % | successful checkout visits / visits beginning with a legal checkout under rules; label start-of-visit denominator |
+| Highest / average checkout | max / mean starting remainder of successful finishing visits |
+| 100+ checkout | successful finishing visits starting at 100 or more |
+| 1/2/3 dart finishes | successful visits by actual darts thrown in visit |
+| Segment frequency | known hits of segment / known individual darts, including known misses |
+| Target accuracy | hits on declared intended target / throws with that declared target and known hit |
+| First/second/third dart | per-position hit and points statistics, known dart positions only |
+| Match/leg/set win rate | wins / completed eligible results; draws shown separately |
+| Leg differential | won legs minus lost legs |
+| Head-to-head | competitive results against selected opponent |
+| Starter advantage | win rate when player starts vs does not start |
+| Streaks | consecutive eligible wins/losses in played order |
+| Improvement | recent weighted metric minus comparable preceding window |
+
+Bust handling: all darts physically thrown are counted when known; credited points for a bust visit are zero. For first-N boundaries crossing a bust visit, credited points are zero for that visit. Missing counts exclude affected records from averages, not the player's entire history; label coverage and avoid showing unknown as zero. Aggregate denominators must match numerator coverage. Show N/A for zero denominators. Match-summary imports may contribute to an explicitly labeled summary-only metric if counts and credited points are supplied; never invent legs or visits. Partial records may contribute only to metrics their data supports. Keep individual segment percentages distinct from intended-target accuracy. Segment heatmaps use discrete sectors; physical scatter/coordinate heatmaps only when actual coordinates exist.
+
+Personal records: highest checkout, best 3DA with sample threshold, best winning leg, most 180s per match, longest streak and practice-specific records. Show source and date for each. Proposed threshold for best match average: at least 3 completed legs; display single-leg best separately.
+
+## 5. Practice catalog
+
+Each attempt stores drill ID/version, configuration, score, target(s), actual throws, completion status and duration. Leaderboards compare identical rule versions/configurations. All drills support history, personal best and recent trend. Misses advance attempts unless a rule explicitly requires a hit. Abandoned sessions remain in history but are excluded from completion rankings.
+
+| ID | Drill | Default rules / metric |
+|---|---|---|
+| P01 | 100 Darts | Exactly 100 darts; total points and PPD |
+| P02 | Count Up | 10 visits / 30 darts; total points |
+| P03 | Triple 20 | 100 darts at T20; target hit % |
+| P04 | Triple 19 | 100 darts at T19; target hit % |
+| P05 | Triple 18 | 100 darts at T18; target hit % |
+| P06 | Power Scoring | 20 visits; points, 100+/140+/180 |
+| P07 | Bob's 27 | Start 27; three darts at each double D1–D20 then bull; add double value per hit; subtract value once if none hit; below zero ends attempt; score and progress |
+| P08 | Around the Doubles | D1–D20 then bull, advance on hit; darts to complete |
+| P09 | 100 Doubles | Select double or cycle targets; 100 darts; hit % |
+| P10 | Favorite Double | Chosen double; 30 darts; hit % |
+| P11 | Random Doubles | Seeded random double each visit, three darts per target; 20 visits; hit % |
+| P12 | Checkout 170 | Start 170; finish double-out; darts/visits to finish; repeat configurable |
+| P13 | Checkout 121 | Start 121; finish in 9 darts or fewer; success raises start by 1, failure lowers by 1 (floor 2, ceiling 170); 20 attempts; progression and success %; house variant |
+| P14 | Random Checkouts | Seeded legal double-out starts 2–170; 3 darts per attempt; 20 attempts; success % |
+| P15 | Low Checkouts | Same as P14, range 2–40 |
+| P16 | Medium Checkouts | Same as P14, range 41–80 |
+| P17 | High Checkouts | Same as P14, range 81–170, excluding impossible three-dart finishes |
+| P18 | Around the Clock | 1–20 sequential; any ring by default; darts to finish |
+| P19 | Random Singles | Seeded S1–S20; one target per dart; 60 darts; hit % |
+| P20 | Random Triples | Seeded T1–T20; one target per dart; 60 darts; hit % |
+| P21 | Bull Challenge | 60 darts; outer and inner bull rates, bull points |
+| P22 | 20–19–18 Switching | Target T20/T19/T18 in order, repeat for 30 visits; exact hit % and points |
+| P23 | Random Targets | Seeded singles/doubles/triples/bulls; one target per dart; 60 darts; hit % |
+| P24 | 500 Darts | 500 darts; scoring average and rolling 50-dart consistency |
+| P25 | Solo 501 | Standard X01 with no opponent; leg efficiency, checkout and scoring |
+| P26 | Computer 501 | Later; normal X01 versus seeded skill-configurable bot |
+| P27 | Match Pressure | Later; configurable deciding-leg state versus bot or opponent |
+| P28 | JDC Challenge | Later; verify exact published rules and naming before implementing |
+
+Practice categories: Scoring, Doubles, Triples, Finishing, Accuracy, Switching, Endurance, Simulation. Launch core: P01, P02, P03–P05, P07–P12, P14–P18, P21, P25. Remaining non-later drills follow within practice milestone. Custom drills choose target sequence, dart limit, repeats and scoring rule; no arbitrary user code. House variants are labeled and never mixed with official-format leaderboards. No claims that provisional drill rules are official rules.
+
+## 6. History, social and competition
+
+History: searchable/paginated matches, legs, visits, darts and drill attempts; show raw and credited points, source, granularity, rules, timestamps, opponents and correction history. Export CSV and JSON with schema version. Manual historical submission supports aggregate match summary or detailed visits. Store external source and ID; deduplicate imports by unique source/account/external ID and payload hash where appropriate. User can correct own records; multi-account competitive results require agreed correction or administrative resolution. Archived/abandoned games clearly labeled.
+
+Public profiles, friends, head-to-head, personal records, achievements and leaderboards after core scoring/stats. Proposed leaderboard minimum: 50 complete eligible 501 legs in selected window, known counts for all included legs, 100 known attempts for target/checkout rankings. Separate scoring sources and practice from competitive results. Self-reported scores are not automatically verified. Public display opt-in. Proposed 3DA divisions: Bronze <30; Silver 30–<40; Gold 40–<50; Platinum 50–<60; Diamond 60–<70; Master 70–<80; Grandmaster 80–<90; Elite 90–<100; Legend >=100. Based on recent 50 eligible legs with 50 minimum; provisional/unranked below that. Separate ELO from scoring divisions; defer ELO formula, seasons, handicap and tournament formats until owner review. Achievements: first 180, 100 180s, 9-dart 501 leg, 170 checkout, 1,000 100+ visits, career 100 matches/100k darts, average milestones 50–100 over 50 legs. Recalculate revocable achievements after corrections.
+
+## 7. Architecture and integrity
+
+Proposed stack: FastAPI, SQLite (WAL, foreign keys, migrations, persistent Railway volume), responsive HTML/CSS/vanilla JavaScript, optional Chart.js. Begin with single application service, no microservices. PostgreSQL only if measured concurrency or operations require it. Local multiplayer first; remote live play later with authenticated WebSockets and server-authoritative state. Passwords Argon2id, opaque sessions in secure HttpOnly SameSite cookies, CSRF protection for mutations, rate limits, server-side authorization, parameterized SQL, UTC storage, backups and restore tests. No production deployment without explicit approval.
+
+Logical entities: account, session, match, participant, set (optional), leg, visit, dart (optional per visit), drill definition/version, practice attempt, correction event, import record, achievement. Practice visits attach to practice attempt or match leg, never both. A visit has stable ID, participant, sequence, starting/ending remainder (if X01), raw score, credited score, actual dart count or null, bust, checkout, opened state, optional attempt count, source, granularity, timestamp, revision. Dart has sequence, observed segment/multiplier, points, optional intended target, optional coordinates, optional bounce-out/miss reason. Unknown fields nullable. Constraints prevent duplicate sequence and unauthorized ownership. Use transaction + expected revision/idempotency key to prevent double submits and stale corrections. Server recalculates state and validates all scores. Raw observations + audited revisions are source of truth; rebuild aggregates from them. Cache only if necessary and invalidate after correction. Store rule version with records. No fake individual darts for aggregate visits.
+
+## 8. Release gates and unresolved decisions
+
+Launch gate: account auth; X01 with both input modes; local solo/multiplayer; safe save/resume/undo; history, export, rolling and lifetime stats; core practice; mobile and keyboard tests; backed-up disposable QA. Cricket and other launch proposals may be staged after X01 but before full public release. Verify game and drill edge cases, scoring denominators, imports, security and backup restore. Automatic Autodarts sync is not a dependency; supported data access and terms remain unverified. No camera integration promises. Open decisions: exact public privacy defaults, ranking thresholds/divisions, bot difficulty, online match model, drill variant preferences, domain/repo visibility and deployment approval. Treat this canon as a draft until owner approves; two-mode scoring and historical analytics are established requirements, other defaults are proposed.
