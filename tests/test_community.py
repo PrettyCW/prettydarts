@@ -147,3 +147,27 @@ def test_profile_progression_privacy_coverage_and_rule_scope(tmp_path):
         assert b.get(q.replace("n=10","n=7")).status_code==422
         assert privacy(a,h,False,False).status_code==200
         assert b.get(q).status_code==404
+
+
+def test_profile_two_real_accounts_not_inferred_head_to_head(tmp_path):
+    with client(tmp_path/"db") as a,client(tmp_path/"db") as b:
+        register(a);register(b,"second");h=headers(a);hb=headers(b)
+        nine_legs(a,h,1)
+        # Same starting rules, different number of darts, independent account.
+        r=post(b,hb,"detailed",visits=[
+            {"player":0,"mode":"dart","darts":["T20"]*3},
+            {"player":0,"mode":"dart","darts":["T20"]*3},
+            {"player":0,"mode":"dart","darts":["MISS","MISS","MISS"]},
+            {"player":0,"mode":"dart","darts":["T20","T19","D12"]}])
+        assert r.status_code==201,r.text
+        assert privacy(a,h,True,False).status_code==200
+        q=C+f"/players/{uid(a)}?scope=solo&source=manual_detail&n=10"
+        p=b.get(q).json()
+        assert p["progression"]["career"]["average"]==167
+        assert p["comparison_progression"]["career"]["average"]==125.25
+        assert p["progression"]["career"]["known_darts"]==9
+        assert p["comparison_progression"]["career"]["known_darts"]==12
+        assert p["head_to_head"] is None
+        assert a.get(C+f"/players/{uid(b)}").status_code==404
+        assert social(b,hb,uid(a),"block").status_code==200
+        assert b.get(q).status_code==404

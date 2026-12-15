@@ -473,3 +473,46 @@ def test_profile_progression_mobile(tmp_path,engine):
             assert not errors,errors
             print(f"QA {engine}: private profile, comparable equipment/rules, career records, interactive local graph and mobile layout verified",flush=True)
         browser.close()
+
+
+@pytest.mark.parametrize("engine", ["chromium","webkit"])
+def test_release_stats_navigation_and_request_scope(tmp_path,engine):
+    with sync_playwright() as pw:
+        browser=getattr(pw,engine).launch(**({"args":["--no-sandbox"]} if engine=="chromium" else {}))
+        page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+        errors=[];requests=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.on("request",lambda r:requests.append(r.url))
+        with server(tmp_path/"release-nav.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("releasenav")
+            page.locator('[name=display_name]').fill("Release QA")
+            page.locator('[name=password]').fill("a")
+            page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
+            page.goto(base+"/stats?tab=graphs")
+            expect(page.locator('[data-group="game"][data-value="x01"]')).to_have_attribute("aria-pressed","true")
+            assert page.locator(".hub-filters").count()==0
+            page.get_by_text("Advanced X01 filters",exact=True).click()
+            page.locator("#stats-filter [name=start]").fill("40")
+            page.locator("#stats-filter [name=dart_type]").select_option("metal")
+            page.locator("#stats-filter button").click()
+            expect(page.get_by_text("X01 · 40 · straight in / double out · Metal Darts",exact=True)).to_be_visible()
+            page.locator('[data-group="view"][data-value="overview"]').click()
+            expect(page.get_by_role("heading",name="Performance trend")).to_be_visible()
+            expect(page.locator("#stats-filter [name=start]")).to_have_value("40")
+            expect(page.locator("#stats-filter [name=dart_type]")).to_have_value("metal")
+            page.locator('[data-group="period"][data-value="20"]').click()
+            expect(page.get_by_role("heading",name="Performance trend")).to_be_visible()
+            expect(page.locator("#stats-filter [name=n]")).to_have_value("20")
+            expect(page.locator("#stats-filter [name=start]")).to_have_value("40")
+            page.locator('[data-group="view"][data-value="graphs"]').click()
+            expect(page.get_by_text("X01 · 40 · straight in / double out · Metal Darts",exact=True)).to_be_visible()
+            before=len(requests)
+            page.locator('[data-group="game"][data-value="count_up"]').click()
+            expect(page.get_by_role("heading",name="Practice progression")).to_be_visible()
+            assert not any("/api/game-stats?" in x for x in requests[before:])
+            no_overflow(page)
+            assert not errors,errors
+            print(f"QA {engine}: truthful graph scope, retained X01 filters, no duplicate filter or unused Count Up graph request, mobile bounds verified",flush=True)
+        browser.close()
