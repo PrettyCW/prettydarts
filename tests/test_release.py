@@ -71,8 +71,8 @@ def test_wal_backup_restore_with_match_practice_and_session(tmp_path):
             db.execute("PRAGMA wal_autocheckpoint=0")
             db.execute("UPDATE accounts SET display_name='Backup proof'")
             db.commit()
-            assert copy_database(path,saved)==6
-            assert copy_database(saved,restored)==6
+            assert copy_database(path,saved)==8
+            assert copy_database(saved,restored)==8
             with pytest.raises(ValueError):copy_database(path,saved)
             db.execute("UPDATE accounts SET display_name='Changed after backup'")
     with client(restored) as c:

@@ -27,7 +27,7 @@ def login(c, name="pretty", password=PASSWORD):
 
 def test_routes(tmp_path):
     with client(tmp_path/"db") as c:
-        assert c.get("/health").json()["schema"] == 7
+        assert c.get("/health").json()["schema"] == 8
         assert c.get(P+"/health").status_code == 200
         assert c.get(P).headers["location"] == P+"/"
         assert P+"/static/site.css" in c.get(P+"/").text

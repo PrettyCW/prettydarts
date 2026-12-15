@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from live import MIGRATION, install as install_live
 import linked
+import seasons
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
@@ -123,7 +124,11 @@ def create_app(db_path=None, base_path=None, secure=None):
             if version==6:
                 for sql in linked.MIGRATION:c.execute(sql)
                 c.execute("PRAGMA user_version=7")
-            elif version != 7:
+                version=7
+            if version==7:
+                for sql in seasons.MIGRATION:c.execute(sql)
+                c.execute("PRAGMA user_version=8")
+            elif version != 8:
                 raise RuntimeError("Unsupported database schema")
         yield
 
@@ -323,6 +328,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_modes(site, db, require, csrf_check)
     install_community(site, db, require, csrf_check)
     linked.install(site, db, require, csrf_check)
+    seasons.install(site, db, require, csrf_check)
     install_activity(site, db, require)
 
     @site.get("/play")
