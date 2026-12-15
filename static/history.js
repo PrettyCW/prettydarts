@@ -1,4 +1,5 @@
 "use strict";
+(()=>{
 const dartLabel=v=>({bar:"Bar Darts",metal:"Metal Darts",unspecified:"Unspecified"})[v]||"Unspecified";
 
 window.PrettyHistory=function(root,optionsForHub={}){
@@ -28,3 +29,5 @@ root.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b
 root.addEventListener("submit",async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.target);if(e.target.id==="filter"){dateFilters={after:f.get("after"),before:f.get("before")};filters=Object.fromEntries([...f].filter(([k,v])=>v!==""&&!["after","before"].includes(k)));for(const k of ["after","before"]){if(dateFilters[k])filters[k]=String(Math.floor(new Date(dateFilters[k]).getTime()/1000))}page=1;list();return}let body,path;try{if(e.target.id==="manual"){body={dart_type:f.get("dart_type"),played_at:Math.floor(new Date(f.get("played_at")).getTime()/1000),start:Number(f.get("start")),in_rule:f.get("in_rule"),out_rule:f.get("out_rule"),legs:Number(f.get("legs")),legs_format:f.get("legs_format"),sets:Number(f.get("sets"))||null,sets_format:f.get("sets_format"),starting_player:Number(f.get("starting_player"))-1,guests:f.get("guests").split(/\r?\n/).map(s=>s.trim()).filter(Boolean)};path="/"+f.get("kind");if(f.get("kind")==="summary")body.summary=summaryData(f);else body.visits=JSON.parse(f.get("visits"))}else if(e.target.id==="correction"){if(!confirm("Apply this correction and retain an audit record?"))return;path="/"+record.id+"/correct";body={revision:record.revision,reason:f.get("reason")};if(e.target.dataset.visit){body.visit_id=Number(e.target.dataset.visit);body.visit=JSON.parse(f.get("visit"))}else body.summary=summaryData(f)}else return;const sig=JSON.stringify({path,body});if(!pending||pending.sig!==sig)pending={sig,key:key()};busy=true;e.target.querySelector("button").disabled=true;show(await api(path,{...body,key:pending.key}));pending=null}catch(err){byId("msg").textContent=err.message;const b=e.target.querySelector("button");if(b)b.disabled=false}finally{busy=false}});
 if(optionsForHub.id){(optionsForHub.kind==="practice"?showPractice(optionsForHub.id):api("/"+optionsForHub.id).then(show)).catch(e=>root.textContent=e.message)}else list();
 };
+
+})();
