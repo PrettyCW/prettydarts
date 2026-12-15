@@ -101,6 +101,15 @@ function renderCheckout(d){
  (c.recent.length?table(["Date","Score","Segment","Darts","Attempts","Entry","Equipment"],c.recent.map(r=>[date(r),r.score,r.segment||"—",fmt(r.darts),fmt(r.attempts),r.granularity,dartLabel(r.dart_type)])):'<p class="muted">No recorded finishes.</p>'));
  return h;
 }
+
+function renderPracticeInsights(d){
+ const rows=d.practice_insights||[];
+ const sample={average:"known darts",checkout_pct:"declared attempts",checkout_visit_pct:"eligible visits",target_accuracy:"known target darts",consistency:"full visits"};
+ const names={P02:"Count Up",P14:"Random Checkouts",P09:"100 Doubles",P24:"500 Darts"};
+ const scope=d.filters.dart_type;
+ return panel("Practice recommendations",'<p class="muted">Based on your selected and preceding compatible X01 windows. No universal skill rating; practice results stay separate.</p>'+
+ (rows.length?rows.map(r=>'<div class="match-row"><div><strong>'+esc(r.category)+' · '+esc(names[r.drill])+'</strong><p>'+esc(r.reason)+'</p><div class="muted">'+esc(r.label)+': '+fmt(r.value)+' ('+r.sample+' '+esc(sample[r.metric])+') · Previous '+fmt(r.previous)+' ('+r.previous_sample+')</div></div><a href="'+esc(base)+'/stats?game=practice&amp;drill='+esc(r.drill)+'&amp;dart_type='+esc(scope)+'">Drill stats</a></div>').join(""):'<p class="muted">No observed detailed X01 results in this window. Play a match or choose a practice drill to establish a baseline.</p>'));
+}
 function renderGraphs(d){
  const c=d.current,unit=d.unit==="leg"?"legs":"matches";
  const points=d.charts||[];
@@ -136,6 +145,7 @@ function renderGraphs(d){
    h+=renderEquipment(d);
  }else{
    h+=renderImprovement(d);
+   h+=renderPracticeInsights(d);
  }
  out.innerHTML=h;
  const board=out.querySelector("#dartboard-frequency");
@@ -160,6 +170,7 @@ function renderGraphs(d){
 function render(d){if(selection.graphOnly){renderGraphs(d);return}const c=d.current,p=d.previous,l=d.lifetime,s=d.summary_only,sl=d.summary_lifetime;
 let h='<p class="muted">Completed detailed '+esc(d.unit==="match"?"matches":"legs in completed matches")+' · '+esc(d.filters.timezone)+' · '+esc(d.filters.dart_type==="all"?"All darts":dartLabel(d.filters.dart_type))+' · owner scores only · unknown values shown as —</p>';
 h+=tiles([["3-dart average",c.average,c.known_darts+" known darts"],["First 9",c.prefix["9"].average,c.prefix["9"].legs+" eligible legs"],["Checkout %",fmt(c.checkout_pct,"%"),c.checkout_attempts+" declared attempts"],["Average change",d.average_change,"vs preceding non-overlapping window"],["Points per dart",c.ppd,"Known-count visits only"],["Recorded legs",c.legs,c.visits+" visits"],["Highest checkout",c.highest_checkout,c.checkout_count+" finishes"],["Darts per winning leg",c.darts_per_win,c.winning_legs+" complete-count wins"]]);
+h+=renderPracticeInsights(d);
 h+=panel("Performance trend",graph(d.trend)+'<p class="muted">Showing '+d.trend.length+' of '+d.trend_total+' records in this selection.</p>');
 h+=panel("Period comparison",table(["Metric","Selected","Previous","Lifetime"],[["3-dart average",fmt(c.average),fmt(p.average),fmt(l.average)],["PPD",fmt(c.ppd),fmt(p.ppd),fmt(l.ppd)],["First 3",fmt(c.prefix["3"].average),fmt(p.prefix["3"].average),fmt(l.prefix["3"].average)],["First 9",fmt(c.prefix["9"].average),fmt(p.prefix["9"].average),fmt(l.prefix["9"].average)],["First 12",fmt(c.prefix["12"].average),fmt(p.prefix["12"].average),fmt(l.prefix["12"].average)],["Scoring-phase average",fmt(c.scoring_average),fmt(p.scoring_average),fmt(l.scoring_average)],["Legs",c.legs,p.legs,l.legs],["Visits with known counts",c.known_visits+" / "+c.visits,p.known_visits+" / "+p.visits,l.known_visits+" / "+l.visits],["Exact individual darts",c.exact_darts,p.exact_darts,l.exact_darts]]));
 h+=panel("Scoring distribution",table(["Score","Visits"],c.distribution.map(x=>[x.label,x.count]))+table(["Threshold (cumulative)","Count","Per 100 visits"],Object.entries(c.thresholds).map(([k,v])=>[k==="180"?k:k+"+",v.count,fmt(v.per100)]))+'<p>Bust rate: '+fmt(c.bust_rate,"%")+' · Full-visit standard deviation: '+fmt(c.consistency)+' ('+c.consistency_visits+' visits)</p>');
@@ -169,7 +180,7 @@ h+=panel("Competitive results",'<p class="muted">Solo games excluded. Match/set 
 h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"],Object.entries(d.records).map(([k,r])=>[k.replaceAll("_"," "),fmt(r.value),"#"+r.match_id,r.source+" · "+new Intl.DateTimeFormat(undefined,{timeZone:d.filters.timezone,dateStyle:"medium"}).format(new Date(r.played_at*1000))]))+'<p class="muted">Best match average requires at least three completed legs and complete dart counts.</p>');
 h+=panel("Summary-only records",'<p class="muted">Separate from detailed metrics. Rolling summary windows are independent; no inferred visits, legs or dart segments.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
 out.innerHTML=h}
-async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));if(selection.graphOnly){q.set("charts","true");q.set("compare_equipment","true");q.set("improvement","true");q.set("checkout","true");}const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
+async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));q.set("insights","true");if(selection.graphOnly){q.set("charts","true");q.set("compare_equipment","true");q.set("improvement","true");q.set("checkout","true");}const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
 byId("stats-filter").addEventListener("submit",e=>{e.preventDefault();filters=Object.fromEntries(new FormData(e.target));if(selection.onFilters)selection.onFilters(filters);load()});
 load();
 };

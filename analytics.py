@@ -533,7 +533,38 @@ def dart_comparison(darts):
                                       for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))])
     return dict(window=100,current=sample(current),previous=sample(previous))
 
-def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all",improvement=False,checkout=False):
+
+def practice_insights(current,previous):
+    """Descriptive evidence, not a skill grade or inferred target accuracy."""
+    rows=[]
+    def add(category,drill,metric,label,value,prior,n,prior_n,reason):
+        rows.append(dict(category=category,drill=drill,metric=metric,label=label,value=value,
+                         previous=prior,sample=n,previous_sample=prior_n,reason=reason))
+    a,b=current["average"],previous["average"]
+    if a is not None:
+        add("Scoring","P02","average","Three-dart average",a,b,current["known_darts"],previous["known_darts"],
+            "Scoring declined against your preceding window." if b is not None and a<b else
+            "Use a repeatable scoring drill to measure your own baseline and progression.")
+    a,b=current["checkout_pct"],previous["checkout_pct"]
+    if a is not None:
+        add("Finishing","P14","checkout_pct","Declared checkout success %",a,b,current["checkout_attempts"],previous["checkout_attempts"],
+            "Some declared finishing attempts were unsuccessful." if a<100 else
+            "Use randomized legal starts to measure finishing across different remainders.")
+    elif current["checkout_eligible_visits"]:
+        add("Finishing","P14","checkout_visit_pct","Eligible checkout visit success %",current["checkout_visit_pct"],
+            previous["checkout_visit_pct"],current["checkout_eligible_visits"],previous["checkout_eligible_visits"],
+            "Visit outcomes are known but declared attempt accuracy is unavailable.")
+    if current["visits"]:
+        add("Doubles","P09","target_accuracy","Double target accuracy",None,None,0,0,
+            "X01 does not record per-dart intended targets. Measure doubles with a fixed or cycling target drill; no weakness in any particular double is inferred.")
+    a,b=current["consistency"],previous["consistency"]
+    if a is not None:
+        add("Consistency","P24","consistency","Full-visit score standard deviation",a,b,current["consistency_visits"],previous["consistency_visits"],
+            "Full-visit spread increased; this does not by itself imply worse scoring." if b is not None and a>b else
+            "Use repeated scoring throws to observe spread; lower spread alone is not better scoring.")
+    return rows
+
+def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all",improvement=False,checkout=False,insights=False):
     periods=PeriodTotals(period,n,checkout);lifetime=Totals(checkout)
     equipment={kind: PeriodTotals(period,n) for kind in ("bar","metal")} if compare_equipment else {}
     sm=SummaryTotals();ps=SummaryTotals();sl=SummaryTotals()
@@ -596,6 +627,7 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
     result_data=dict(current=result,previous=prior,lifetime=lifetime.result(),average_change=delta,
         summary_only=sm.result(),summary_previous=ps.result(),summary_lifetime=sl.result(),
         records=best,trend=list(trend),trend_total=selected,unit=unit,period=period,window=n)
+    if insights:result_data["practice_insights"]=practice_insights(result,prior)
     if checkout:
         result_data["checkout"]=dict(current=periods.current.checkout.result(),previous=periods.previous.checkout.result(),
                                      lifetime=dict(finishes=lifetime.checkout.counts["finishes"],highest=lifetime.checkout.highest,
@@ -613,7 +645,7 @@ def install(site,db,require):
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",
               source:Literal["all","live","manual_detail","manual_summary"]="all",
               opponent:str=Query("",max_length=50),period:Literal["last","lifetime","week","month","year","custom"]="last",
-              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False,improvement:bool=False,checkout:bool=False):
+              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False,improvement:bool=False,checkout:bool=False,insights:bool=False):
         a=require(request)
         if n not in WINDOWS:raise HTTPException(422,"Invalid rolling window")
         tz=ZoneInfo(a["timezone"])
@@ -622,9 +654,9 @@ def install(site,db,require):
             c.execute("BEGIN")
             records = iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,
                 dart_type="all" if compare_equipment else dart_type,
-                rule_version=RULE_VERSION if compare_equipment or improvement or checkout else None)
+                rule_version=RULE_VERSION if compare_equipment or improvement or checkout or insights else None)
             result=stream_report(records,period,unit,n,lo,hi,prev,charts=charts,
-                compare_equipment=compare_equipment,dart_type=dart_type,improvement=improvement,checkout=checkout)
+                compare_equipment=compare_equipment,dart_type=dart_type,improvement=improvement,checkout=checkout,insights=insights)
         result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"],dart_type=dart_type)
-        if compare_equipment or improvement or checkout:result["filters"]["rule_version"]=RULE_VERSION
+        if compare_equipment or improvement or checkout or insights:result["filters"]["rule_version"]=RULE_VERSION
         return result

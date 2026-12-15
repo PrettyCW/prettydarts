@@ -55,6 +55,15 @@ class PracticeTotals:
             exact_darts=self.exact,hits=self.hits,successes=self.successes,
             darts_per_finish=ratio(self.finish_darts,self.successes),darts_per_session=ratio(self.darts,self.sessions))
 
+def practice_progress(current,previous,metric):
+    denominator={"average":"darts","target_pct":"target_throws","success_pct":"attempts",
+                 "mean_score":"sessions","darts_per_session":"sessions"}[metric]
+    a,b=current[metric],previous[metric]
+    return dict(metric=metric,direction="min" if metric=="darts_per_session" else "max",
+                sample_key=denominator,current=a,previous=b,
+                current_n=current[denominator],previous_n=previous[denominator],
+                change=round(a-b,2) if a is not None and b is not None else None)
+
 def install(site,db,require):
     @site.get("/api/activity")
     def activity(request:Request,category:Literal["all","x01","count_up","cricket","cutthroat","clock","practice"]="all",
@@ -155,8 +164,9 @@ def install(site,db,require):
             for entry in rr[-n:]:current.add(*entry)
             for entry in rr[-2*n:-n]:previous.add(*entry)
             size=50 if career else min(n,50)
+            progress=practice_progress(current.result(),previous.result(),metric)
             return dict(drill=drill,name=CATALOG[drill][0],config=config,version=version,dart_type=dart_type,
                 current=current.result(),previous=previous.result(),lifetime=lifetime.result(),record_label=label,
-                configurations=choices,more_configurations=more_configs,selected_attempt=selected_attempt,metric=metric,
+                configurations=choices,more_configurations=more_configs,selected_attempt=selected_attempt,metric=metric,progress=progress,
                 recent=[dict(**session,metrics=m) for m,_,_,session in rr[-size:]],
                 trend=list(trend)[-size:],window=n)
