@@ -337,12 +337,59 @@ class SummaryTotals:
         return dict(matches=self.matches,known_matches=self.known,points=self.points,darts=self.darts,
                     average=ratio(self.points,self.darts,3),ppd=ratio(self.points,self.darts),results=dict(self.results))
 
-def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None):
+# Chart facts use the same sufficient statistics as the authoritative report.
+def chart_facts(fact):
+    c=fact.c
+    full_n=sum(fact.full.values())
+    return (c["known_count_points"],c["known_darts"],c["prefix_9"],c["prefix_n_9"],
+            c["phase_points"],c["phase_darts"],c["attempt_finishes"],c["checkout_attempts"],
+            c["checkout_count"],c["checkout_eligible_visits"],c["busts"],c["visits"],
+            c["win_darts"],c["winning_legs"],full_n,
+            sum(x*k for x,k in fact.full.items()),sum(x*x*k for x,k in fact.full.items()),
+            *(sum(k for x,k in fact.distribution.items() if x>=threshold) for threshold in (100,140,180)))
+
+class ChartWindow:
+    def __init__(self,size=None):
+        self.size=size;self.rows=deque();self.sums=[0]*20
+    def add(self,values):
+        if self.size is not None:
+            self.rows.append(values)
+            if len(self.rows)>self.size:
+                for i,x in enumerate(self.rows.popleft()):self.sums[i]-=x
+        for i,x in enumerate(values):self.sums[i]+=x
+    def average(self):
+        return ratio(self.sums[0],self.sums[1],3)
+    def result(self):
+        p,d,p9,n9,phase,phase_d,fin,attempts,checkouts,eligible,bust,visits,win_d,wins,full_n,full_sum,full_sq,c100,c140,c180=self.sums
+        return dict(average=ratio(p,d,3),first9=ratio(p9,n9*9,3),scoring=ratio(phase,phase_d,3),
+            checkout_pct=ratio(fin,attempts,100),checkout_visit_pct=ratio(checkouts,eligible,100),
+            bust_rate=ratio(bust,visits,100),darts_per_win=ratio(win_d,wins),
+            consistency=round(max(0,full_sq*full_n-full_sum**2)**0.5/full_n,2) if full_n else None,
+            rate100=ratio(c100,visits,100),rate140=ratio(c140,visits,100),rate180=ratio(c180,visits,100),
+            known_darts=d,first9_legs=n9,scoring_darts=phase_d,checkout_attempts=attempts,
+            checkout_eligible_visits=eligible,visits=visits,winning_legs=wins,full_visits=full_n)
+
+class ChartSeries:
+    def __init__(self,n,limit):
+        self.windows={size:ChartWindow(size) for size in {10,20,50,n}}
+        self.career=ChartWindow();self.points=deque(maxlen=limit);self.n=n
+    def add(self,fact,match_id,leg,t,selected):
+        v=chart_facts(fact)
+        for w in self.windows.values():w.add(v)
+        self.career.add(v)
+        if selected:
+            self.points.append(dict(match_id=match_id,leg=leg,played_at=t,average=ratio(v[0],v[1],3),
+                rolling10=self.windows[10].average(),rolling20=self.windows[20].average(),
+                rolling50=self.windows[50].average(),career=self.career.average(),
+                **{k:v for k,v in self.windows[self.n].result().items() if k!="average"}))
+
+def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False):
     current=Totals();previous=Totals();lifetime=Totals()
     sm=SummaryTotals();ps=SummaryTotals();sl=SummaryTotals()
     recent=deque(maxlen=2*n);summaries=deque(maxlen=2*n)
     trend=deque(maxlen=min(n,100) if period=="last" else 100)
     rolling=deque();rp=rd=0;selected=0;best={}
+    series=ChartSeries(n,min(n,100) if period=="last" else 100) if charts else None
     def bucket(t):
         if period=="lifetime":return 1
         if period=="last":return 0
@@ -373,6 +420,7 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
             if period=="last":recent.append(fact)
             elif b==1:current.merge(fact)
             elif b==-1:previous.merge(fact)
+            if series is not None:series.add(fact,m["id"],i,t,period=="last" or b==1)
             if period=="last" or b==1:
                 selected+=1
                 trend.append(dict(match_id=m["id"],leg=i,played_at=t,average=ratio(p,d,3),rolling=ratio(rp,rd,3)))
@@ -385,9 +433,11 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
         for x in ss[:-n]:ps.add(x)
     result=current.result();prior=previous.result()
     delta=None if result["average"] is None or prior["average"] is None else round(result["average"]-prior["average"],2)
-    return dict(current=result,previous=prior,lifetime=lifetime.result(),average_change=delta,
+    result_data=dict(current=result,previous=prior,lifetime=lifetime.result(),average_change=delta,
         summary_only=sm.result(),summary_previous=ps.result(),summary_lifetime=sl.result(),
         records=best,trend=list(trend),trend_total=selected,unit=unit,period=period,window=n)
+    if series is not None:result_data["charts"]=list(series.points)
+    return result_data
 
 def install(site,db,require):
     @site.get("/api/stats")
@@ -395,13 +445,13 @@ def install(site,db,require):
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",
               source:Literal["all","live","manual_detail","manual_summary"]="all",
               opponent:str=Query("",max_length=50),period:Literal["last","lifetime","week","month","year","custom"]="last",
-              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None):
+              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False):
         a=require(request)
         if n not in WINDOWS:raise HTTPException(422,"Invalid rolling window")
         tz=ZoneInfo(a["timezone"])
         lo,hi,prev=bounds(period,tz,after,before)
         with db() as c:
             c.execute("BEGIN")
-            result=stream_report(iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,dart_type=dart_type),period,unit,n,lo,hi,prev)
+            result=stream_report(iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,dart_type=dart_type),period,unit,n,lo,hi,prev,charts=charts)
         result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"],dart_type=dart_type)
         return result
