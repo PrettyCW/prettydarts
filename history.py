@@ -107,8 +107,10 @@ def visit_record(v):
 
 def history_record(c,row):
     result=metadata(row)
-    result["state"]=json.loads(row["state_json"]) if row["state_json"] else None
+    stored=json.loads(row["state_json"]) if row["state_json"] else None
+    result["rules"]=stored["rules"] if stored else None
     result["summary"]=json.loads(row["summary_json"]) if row["summary_json"] else None
+    result["state"]=None if result["summary"] is not None else stored
     result["visits"]=[visit_record(v) for v in c.execute("SELECT * FROM visits WHERE match_id=? ORDER BY id",(row["id"],))]
     result["corrections"]=[dict(id=x["id"],revision=x["revision"],reason=x["reason"],created_at=x["created_at"],
         before=json.loads(x["before_json"]),after=json.loads(x["after_json"])) for x in c.execute("SELECT * FROM corrections WHERE match_id=? ORDER BY revision",(row["id"],))]
@@ -116,7 +118,7 @@ def history_record(c,row):
 
 def safe_cell(v):
     if v is None:return ""
-    if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@","\t","\r","\n")):return "'"+v
+    if isinstance(v,str) and (v.startswith(("\t","\r","\n")) or v.lstrip().startswith(("=","+","-","@"))):return "'"+v
     return v
 
 def csv_export(records):
@@ -124,7 +126,7 @@ def csv_export(records):
     w=csv.writer(buf)
     w.writerow(["schema_version","match_id","source","played_at_utc","status","starting_score","in_rule","out_rule","player","leg","visit_id","mode","raw","credited","dart_count","darts","bust","checkout","checkout_attempts","summary_result","legs_won","legs_lost"])
     for m in records:
-        rules=(m["state"] or {}).get("rules",{}).get("x01",{})
+        rules=(m["rules"] or {}).get("x01",{})
         prefix=[1,m["id"],m["source"],m["played_at"],m["status"],m["game_mode"],rules.get("in_rule"),rules.get("out_rule")]
         if m["summary"] is not None:
             s=m["summary"]

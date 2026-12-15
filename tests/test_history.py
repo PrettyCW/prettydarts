@@ -14,6 +14,7 @@ def test_summary_no_fabricated_darts_and_exports(tmp_path):
         assert r.status_code==201,r.text
         d=r.json()
         assert d["visits"]==[] and d["summary"]["darts"]==21
+        assert d["state"] is None and d["rules"]["x01"]["start"]==501
         assert c.get(P+"/api/matches").json()==[]
         assert post(c,h,"summary",summary={"points":501,"darts":21,"result":"win"}).json()["id"]==d["id"]
         assert post(c,h,"summary",summary={"points":502,"darts":21}).status_code==409
@@ -86,4 +87,5 @@ def test_csv_formula_safety():
     assert safe_cell("=1+2")=="'=1+2"
     assert safe_cell(" @evil")=="' @evil"
     assert safe_cell(None)==""
+    assert safe_cell("\ttext")=="'\ttext"
     assert safe_cell(42)==42
