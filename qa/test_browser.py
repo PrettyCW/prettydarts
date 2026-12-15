@@ -1,0 +1,127 @@
+"""Real browser smoke tests against an actual local Uvicorn HTTP server."""
+import os
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+from contextlib import contextmanager
+import pytest
+from playwright.sync_api import sync_playwright,expect
+from test_foundation import PASSWORD
+
+@contextmanager
+def server(db):
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1",0));port=s.getsockname()[1]
+    origin=f"http://127.0.0.1:{port}"
+    env=dict(os.environ,PRETTYDARTS_DB=str(db),PRETTYDARTS_BASE_PATH="/prettydarts",PRETTYDARTS_SECURE_COOKIES="0")
+    proc=subprocess.Popen([sys.executable,"-m","uvicorn","app:app","--host","127.0.0.1","--port",str(port)],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            if proc.poll() is not None:raise RuntimeError("HTTP process exited")
+            try:
+                with urlopen(origin+"/health",timeout=1) as r:
+                    if r.status==200:break
+            except OSError:time.sleep(.1)
+        else:raise RuntimeError("HTTP server not ready")
+        yield origin+"/prettydarts"
+    finally:
+        proc.terminate()
+        try:proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:proc.kill();proc.wait()
+
+def click(page,action,value=None):
+    selector=f'[data-action="{action}"]'+(f'[data-value="{value}"]' if value is not None else "")
+    page.locator(selector).first.click()
+
+def no_overflow(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+
+@pytest.mark.parametrize("viewport",[{"width":390,"height":844},{"width":1280,"height":800}],ids=["mobile","desktop"])
+def test_real_browser_release(tmp_path,viewport):
+    db=tmp_path/"browser.sqlite3"
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(args=["--no-sandbox"])
+        context=browser.new_context(viewport=viewport,accept_downloads=True)
+        page=context.new_page();errors=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        with server(db) as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("browserqa")
+            page.locator('[name=display_name]').fill("Browser QA <test>")
+            page.locator('[name=password]').fill(PASSWORD)
+            page.get_by_role("button",name="Register",exact=True).click()
+            expect(page.get_by_text("Welcome, Browser QA <test>.")).to_be_visible()
+            page.goto(base+"/play")
+            page.locator("#setup button").click()
+            expect(page.locator(".remaining")).to_have_text("501")
+            no_overflow(page)
+            assert page.locator(".dart-grid button").first.bounding_box()["height"]>=44
+            click(page,"mult","T");click(page,"dart","T20")
+            click(page,"mult","T");click(page,"dart","T20");click(page,"dart","S20")
+            click(page,"next")
+            expect(page.locator(".remaining")).to_have_text("361")
+            click(page,"mode","total")
+            if viewport["width"]>1000:
+                page.keyboard.type("100");page.keyboard.press("Enter")
+            else:
+                for n in "100":click(page,"digit",n)
+                click(page,"next")
+            expect(page.locator(".remaining")).to_have_text("261")
+            page.reload()
+            page.get_by_role("button",name="Resume",exact=True).first.click()
+            expect(page.locator(".remaining")).to_have_text("261")
+            click(page,"lobby")
+            page.locator("#setup [name=start]").fill("40")
+            page.locator("#setup button").click()
+            click(page,"mode","total")
+            for n in "40":click(page,"digit",n)
+            page.locator("#count").select_option("1")
+            page.locator("#finish").select_option("D20")
+            click(page,"next")
+            expect(page.get_by_role("heading",name="Match complete · Browser QA <test>")).to_be_visible()
+            page.goto(base+"/history")
+            page.locator("#filter [name=start]").fill("40")
+            page.locator("#filter button").click()
+            page.get_by_role("button",name="View",exact=True).first.click()
+            expect(page.get_by_role("heading",name="Visits and individual darts")).to_be_visible()
+            with page.expect_download() as dl:page.get_by_text("JSON (full audit)",exact=True).click()
+            assert dl.value.suggested_filename.endswith(".json")
+            page.goto(base+"/stats")
+            page.locator("#stats-filter [name=start]").fill("40")
+            page.locator("#stats-filter button").click()
+            expect(page.locator(".stat-value").first).to_have_text("120")
+            no_overflow(page)
+            page.goto(base+"/practice")
+            click(page,"select","CUSTOM")
+            page.locator('[name=targets]').fill("T20")
+            page.locator('[name=repeats]').fill("1")
+            page.locator('[name=dart_limit]').fill("1")
+            page.locator("#practice-start button").click()
+            click(page,"mult","T");click(page,"dart","T20")
+            expect(page.get_by_role("heading",name="Practice complete")).to_be_visible()
+            page.goto(base+"/games")
+            page.locator("#game-create [name=game]").select_option("count_up")
+            page.locator("#game-create [name=rounds]").fill("1")
+            page.locator("#game-create button").click()
+            click(page,"mode","total")
+            for n in "60":click(page,"digit",n)
+            click(page,"next")
+            expect(page.get_by_role("heading",name="Match complete",exact=True)).to_be_visible()
+            page.goto(base+"/more")
+            expect(page.locator("#privacy")).to_be_visible()
+            no_overflow(page)
+            page.locator('[name=public_profile]').check()
+            page.locator('[name=leaderboard_opt_in]').check()
+            page.locator("#privacy button").click()
+            expect(page.locator("#social-message")).to_have_text("Saved.")
+            assert not errors,errors
+        # Real process restart on same disk, different loopback port; cookies are host/path scoped.
+        with server(db) as base:
+            page.goto(base+"/play")
+            page.get_by_role("button",name="Resume",exact=True).first.click()
+            expect(page.locator(".remaining")).to_have_text("261")
+            assert not errors,errors
+        print(f"QA real Chromium {viewport['width']}x{viewport['height']}: auth, dual input, resume, checkout, export, stats, practice, Count Up, privacy, process restart passed",flush=True)
+        browser.close()
