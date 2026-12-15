@@ -5,3 +5,5 @@
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px;margin-bottom:16px}.stat-tile{padding:20px;background:linear-gradient(160deg,#1e1923,#17131b)}.stat-value{font-size:29px;font-weight:700;letter-spacing:-.035em;margin:12px 0 5px;color:var(--pink);font-variant-numeric:tabular-nums}.trend-chart{width:100%;max-height:320px;display:block}
 
 .practice-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:12px 0 22px}.practice-card{padding:16px;display:flex;flex-direction:column;gap:7px}.practice-card p{flex:1;margin:0}.practice-card button{align-self:start}pre{white-space:pre-wrap;overflow-wrap:anywhere}.scoring label input[type=checkbox]{width:auto;min-height:0;accent-color:var(--pink)}
+
+.community-nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}#community input[type=checkbox]{width:auto;min-height:0;accent-color:var(--pink)}#community .match-row>div:last-child{display:flex;flex-wrap:wrap;gap:6px}#community .match-row>div:first-child{display:block;overflow-wrap:anywhere}
