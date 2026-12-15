@@ -35,6 +35,7 @@ class Model(BaseModel):
     model_config=ConfigDict(strict=True,extra="forbid")
 
 class NewMatch(Model):
+    dart_type:Literal["unspecified","bar","metal"]="unspecified"
     key:str=Field(min_length=16,max_length=100)
     start:int=501
     in_rule:Literal["straight","double"]="straight"
@@ -111,17 +112,17 @@ def install(site,db,require,csrf_check):
             t["average"]=round(3*t["points"]/t["darts"],2) if t["darts"] else None
             t["leg_average"]=round(3*t["leg_points"]/t["leg_darts"],2) if t["leg_darts"] else None
         routes=checkout_routes(state.rules.x01,state.states[state.active],limit=3) if row["status"]=="active" else ()
-        return dict(id=row["id"],status=row["status"],revision=row["revision"],names=names,
+        return dict(id=row["id"],dart_type=row["dart_type"],status=row["status"],revision=row["revision"],names=names,
                     state=asdict(state),stats=totals,recent=recent,checkout_routes=routes,rule_version=row["rule_version"])
 
     @site.get("/api/matches")
     def listing(request:Request):
         a=require(request)
         with db() as c:
-            rows=c.execute("""SELECT id,game_mode,status,revision,updated_at,names_json FROM matches
+            rows=c.execute("""SELECT id,game_mode,status,revision,updated_at,names_json,dart_type FROM matches
             WHERE owner_id=? AND source='live' AND game_mode GLOB '[0-9]*' AND status IN ('active','completed','abandoned')
             ORDER BY status='active' DESC,updated_at DESC,id DESC LIMIT 100""",(a["id"],)).fetchall()
-            return [dict(id=r["id"],game_mode=r["game_mode"],status=r["status"],revision=r["revision"],
+            return [dict(id=r["id"],dart_type=r["dart_type"],game_mode=r["game_mode"],status=r["status"],revision=r["revision"],
                          updated_at=r["updated_at"],names=json.loads(r["names_json"])) for r in rows]
 
     @site.post("/api/matches",status_code=201)
@@ -133,7 +134,7 @@ def install(site,db,require,csrf_check):
             rules=MatchRules(Rules(body.start,body.in_rule,body.out_rule),len(names),body.legs,
                  body.legs_format,body.sets,body.sets_format,body.starting_player)
         except RuleError as e:raise HTTPException(422,str(e))
-        h=digest(body.model_dump())
+        h=digest(body.model_dump(exclude={"dart_type"} if body.dart_type=="unspecified" else set()))
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
             row=c.execute("SELECT * FROM matches WHERE owner_id=? AND create_key=?",(a["id"],body.key)).fetchone()
@@ -141,8 +142,8 @@ def install(site,db,require,csrf_check):
                 if row["create_hash"]!=h:raise HTTPException(409,"Creation key reused")
                 return snapshot(c,row,request.headers.get('x-prettydarts-compact')=='1')
             now=int(time.time())
-            mid=c.execute("""INSERT INTO matches(owner_id,game_mode,created_at,state_json,names_json,status,updated_at,create_key,create_hash)
-                VALUES(?,?,?,?,?,'active',?,?,?)""",(a["id"],str(body.start),now,encode(asdict(start_match(rules))),encode(names),now,body.key,h)).lastrowid
+            mid=c.execute("""INSERT INTO matches(owner_id,game_mode,created_at,state_json,names_json,status,updated_at,create_key,create_hash,dart_type)
+                VALUES(?,?,?,?,?,'active',?,?,?,?)""",(a["id"],str(body.start),now,encode(asdict(start_match(rules))),encode(names),now,body.key,h,body.dart_type)).lastrowid
             return snapshot(c,own(c,a["id"],mid),request.headers.get("x-prettydarts-compact")=="1")
 
     @site.get("/api/matches/{mid}")
