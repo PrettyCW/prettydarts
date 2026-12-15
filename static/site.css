@@ -22,3 +22,12 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
 .equipment-choices input:checked+span{color:var(--pink);font-weight:650}.activity-row{gap:12px}.activity-row>div{overflow-wrap:anywhere}.activity-row button{flex-shrink:0}
 .home-actions>a{padding:12px 20px;border-radius:10px;display:inline-block}
 @media(max-width:600px){.form-grid{grid-template-columns:minmax(0,1fr)}.form-grid .wide{grid-column:auto}.quick-choices{gap:6px}.quick-choices>button,.quick-choices>a{padding:8px 10px}.hub-filters{padding:8px 14px}.activity-row{align-items:center}.activity-row>div{min-width:0}.site-header .header-nav{flex-wrap:nowrap}.nav-link{padding:0 6px}}
+
+/* Stats charts only; no remote assets, fixed-width panels or polling. */
+.analytics-chart{min-width:0;max-width:100%}.analytics-svg{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}
+.chart-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:10px 0;color:var(--muted);font-size:13px}
+.chart-legend span{display:inline-flex;align-items:center;gap:5px}.chart-legend svg{flex:none}
+.chart-range{margin:8px 0;font-size:12px;color:var(--muted)}.chart-range input[type=range]{width:100%;padding:0;min-height:36px;accent-color:var(--pink);background:transparent;border:0}
+.chart-values{border-top:1px solid var(--border);padding-top:10px;min-height:80px}.chart-value-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:6px 12px;font-size:13px;margin:8px 0}
+.chart-value-grid span{display:flex;justify-content:space-between;gap:8px;min-width:0}.chart-value-grid b{color:var(--pink);white-space:nowrap}
+@media(max-width:600px){.chart-legend{font-size:12px;gap:6px 10px}.chart-value-grid{grid-template-columns:repeat(2,minmax(0,1fr));font-size:12px}.chart-values{min-height:110px}}
