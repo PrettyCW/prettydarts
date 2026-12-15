@@ -49,10 +49,12 @@ def known_finish(r,v):
     b=v["before"]
     return can_finish(r["start"],r["in_rule"],r["out_rule"],b["remaining"],b["opened"])
 
-def load(c,owner,start,in_rule,out_rule,source,opponent):
+def load(c,owner,start,in_rule,out_rule,source,opponent,*,recent_eligible=None,scope=None):
     records=[]
-    rows=c.execute("""SELECT * FROM matches WHERE owner_id=? AND status='completed'
-      AND game_mode=? AND (?='all' OR source=?) ORDER BY coalesce(played_at,created_at),id""",(owner,str(start),source,source))
+    order="DESC" if recent_eligible is not None else "ASC"
+    rows=c.execute(f"""SELECT * FROM matches WHERE owner_id=? AND status='completed'
+      AND game_mode=? AND (?='all' OR source=?) ORDER BY coalesce(played_at,created_at) {order},id {order}""",(owner,str(start),source,source))
+    eligible_count=0
     for row in rows:
         if source!="all" and row["source"]!=source:continue
         if not row["state_json"]:continue
@@ -61,6 +63,7 @@ def load(c,owner,start,in_rule,out_rule,source,opponent):
         if (r["in_rule"],r["out_rule"])!=(in_rule,out_rule):continue
         names=json.loads(row["names_json"] or "[]")
         if opponent and not any(opponent.casefold()==x.casefold() for x in names[1:]):continue
+        if recent_eligible is not None and (row["summary_json"] is not None or (len(names)>1)!=(scope=="competitive")):continue
         m=dict(id=row["id"],played_at=row["played_at"] if row["played_at"] is not None else row["created_at"],
                source=row["source"],rules=r,names=names,state=state,summary=json.loads(row["summary_json"]) if row["summary_json"] else None,legs=[])
         if m["summary"] is None:
@@ -73,7 +76,10 @@ def load(c,owner,start,in_rule,out_rule,source,opponent):
                 if result["leg_winner"] is not None:leg["winner"]=result["leg_winner"]
             m["legs"]=[leg for leg in grouped.values() if leg["winner"] is not None]
         records.append(m)
-    return records
+        if recent_eligible is not None:
+            eligible_count+=sum(bool(l["visits"]) and all(v["dart_count"] is not None for v in l["visits"]) for l in m["legs"])
+            if eligible_count>=recent_eligible:break
+    return list(reversed(records)) if recent_eligible is not None else records
 
 def windows(items,period,n,lo=None,hi=None,prev_lo=None):
     if period=="last":return items[-n:],items[max(0,len(items)-2*n):max(0,len(items)-n)]
