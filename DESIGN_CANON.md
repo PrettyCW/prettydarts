@@ -8,6 +8,9 @@ PrettyDarts is an account-based, hardware-independent darts scoring, practice an
 
 Confirmed repository: `PrettyCW/prettydarts` (default branch `main`). Canonical public URL: `https://prettyuwu.com/prettydarts`. The repository exists; public routing and application deployment are not yet provisioned. The application must support the `/prettydarts` URL prefix, including static assets, API calls, authentication redirects and session-cookie isolation. Hosting and reverse-proxy configuration must be verified without disrupting other PrettyUWU projects.
 
+### Visual identity (owner-approved)
+PrettyDarts follows PrettyGolf's dark plum and blush-pink palette, serif headings, sticky masthead with PD mark, muted silver text, mint positive and rose/red negative states, rounded panels and pink primary actions. Adapt layout for darts; no golf data or golf logic is copied. Source: PrettyGolf styles.css blob 604322cfe7e4d0c93f7cdf7a21d140a3b2fe132a.
+
 ### Principles
 - KISS: one responsive scoring interface, shared components, minimal navigation.
 - Mobile-first; equally usable with a desktop keyboard.
