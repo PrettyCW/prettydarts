@@ -91,21 +91,20 @@ def install(site,db,require,csrf_check):
         totals=[dict(points=0,darts=0,unknown_visits=0,leg_points=0,leg_darts=0,leg_unknown=0) for _ in names]
         recent=[]
         leg=state.completed_legs-(state.winner is not None)
-        for v in c.execute("SELECT id,player,leg,result_json FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id",(row["id"],)):
-            visit=json.loads(v["result_json"])["visit"]
-            t=totals[v["player"]]
-            count=visit["dart_count"]
-            if count is None:t["unknown_visits"]+=1
-            else:
-                t["points"]+=visit["credited"]
-                t["darts"]+=count
-            if v["leg"]==leg:
-                if count is None:t["leg_unknown"]+=1
-                else:
-                    t["leg_points"]+=visit["credited"]
-                    t["leg_darts"]+=count
-            recent.append(dict(id=v["id"],player=v["player"],leg=v["leg"],**visit))
-            if len(recent)>12:recent.pop(0)
+        # Aggregate authoritative ledger in SQLite instead of decoding every visit.
+        for v in c.execute("""SELECT player,
+            SUM(CASE WHEN count IS NOT NULL THEN credited ELSE 0 END) points,
+            SUM(COALESCE(count,0)) darts,SUM(count IS NULL) unknown_visits,
+            SUM(CASE WHEN leg=? AND count IS NOT NULL THEN credited ELSE 0 END) leg_points,
+            SUM(CASE WHEN leg=? THEN COALESCE(count,0) ELSE 0 END) leg_darts,
+            SUM(leg=? AND count IS NULL) leg_unknown
+            FROM (SELECT player,leg,json_extract(result_json,'$.visit.dart_count') count,
+                  json_extract(result_json,'$.visit.credited') credited FROM visits
+                  WHERE match_id=? AND undone_at IS NULL) GROUP BY player""",(leg,leg,leg,row["id"])):
+            totals[v["player"]].update({k:v[k] for k in totals[v["player"]]})
+        for v in c.execute("""SELECT id,player,leg,result_json FROM
+              (SELECT id,player,leg,result_json FROM visits WHERE match_id=? AND undone_at IS NULL ORDER BY id DESC LIMIT 12) ORDER BY id""",(row["id"],)):
+            recent.append(dict(id=v["id"],player=v["player"],leg=v["leg"],**json.loads(v["result_json"])["visit"]))
         for t in totals:
             t["average"]=round(3*t["points"]/t["darts"],2) if t["darts"] else None
             t["leg_average"]=round(3*t["leg_points"]/t["leg_darts"],2) if t["leg_darts"] else None
