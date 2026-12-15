@@ -187,7 +187,7 @@ def install(site,db,require,csrf_check):
             return dict(**identity(r),source=source,scope=scope,dart_type=dart_type,
                         stats=stats,comparison=own_stats,progression=progression,
                         comparison_progression=own_progression,
-                        head_to_head=None,head_to_head_reason="Matches do not store verified opposing account identities.",
+                        head_to_head=None,head_to_head_reason="Use private Linked matches for mutually confirmed account-based head-to-head; historical guest names are not linked.",
                         verification="self_reported",
                         achievements=[x for x in achievements(c,target) if x["unlocked"]])
     @site.get("/api/community/achievements")

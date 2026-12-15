@@ -544,3 +544,47 @@ def test_release_stats_navigation_and_request_scope(tmp_path,engine):
             assert not errors,errors
             print(f"QA {engine}: truthful graph scope, retained X01 filters, no duplicate filter or unused Count Up graph request, mobile bounds verified",flush=True)
         browser.close()
+
+
+@pytest.mark.parametrize("engine", ["chromium","webkit"])
+def test_linked_match_review_mobile(tmp_path,engine):
+    with sync_playwright() as pw:
+        browser=getattr(pw,engine).launch(**({"args":["--no-sandbox"]} if engine=="chromium" else {}))
+        a=browser.new_page(viewport={"width":390,"height":844})
+        b=browser.new_page(viewport={"width":390,"height":844})
+        errors=[]
+        for p in (a,b):p.on("pageerror",lambda e:errors.append(str(e)))
+        with server(tmp_path/"linked.sqlite3") as base:
+            ids=[];headers=[]
+            for p,name in ((a,"linkedhost"),(b,"linkedguest")):
+                p.goto(base+"/register")
+                p.locator('[name=username]').fill(name)
+                p.locator('[name=display_name]').fill(name)
+                p.locator('[name=password]').fill(PASSWORD)
+                p.get_by_role("button",name="Register",exact=True).click()
+                p.wait_for_url(base+"/")
+                p.goto(base+"/more")
+                h={"X-CSRF-Token":p.locator("#community").get_attribute("data-csrf")}
+                headers.append(h)
+                ids.append(p.request.get(base+"/api/me").json()["id"])
+                assert p.request.post(base+"/api/community/privacy",headers=h,data=dict(public_profile=True,leaderboard_opt_in=False)).ok
+            r=a.request.post(base+"/api/matches",headers=headers[0],data=dict(key="linked-browser-create",start=40,opponent_id=ids[1],dart_type="bar"))
+            assert r.status==201,r.text()
+            m=r.json()
+            b.goto(base+"/more?tab=linked")
+            b.get_by_role("button",name="Review",exact=True).click()
+            b.locator("#linked-equipment").select_option("metal")
+            b.get_by_role("button",name="Accept invitation").click()
+            expect(b.get_by_text("linkedhost · accepted · 40 straight in / double out",exact=True)).to_be_visible()
+            r=a.request.post(base+f"/api/matches/{m['id']}/visits",headers=headers[0],data=dict(key="linked-browser-finish",revision=0,player=0,mode="dart",darts=["D20"]))
+            assert r.status==200,r.text()
+            for p in (a,b):
+                p.goto(base+"/more?tab=linked")
+                p.get_by_role("button",name="Review",exact=True).click()
+                p.get_by_role("button",name="Confirm result").click()
+                expect(p.get_by_role("button",name="Confirm result")).to_have_count(0)
+                no_overflow(p)
+            b.get_by_role("button",name="Head-to-head · same rules").click()
+            expect(b.get_by_text("Career: 0 wins / 1 losses · Recent: 0 / 1",exact=True)).to_be_visible()
+            assert not errors,errors
+        browser.close()
