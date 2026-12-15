@@ -382,7 +382,18 @@ def test_dartboard_and_equipment_mobile(tmp_path, engine):
             no_overflow(page)
             assert len(requests) == count
             assert not errors, errors
-            print(f"QA {engine} 390px: exact-dart board touch and keyboard, equipment coverage and zero extra requests verified",flush=True)
+            page.get_by_role("button",name="Improvement",exact=True).tap()
+            expect(page.get_by_role("heading",name="Personal improvement")).to_be_visible()
+            expect(page.get_by_role("heading",name="Last 100 recorded darts vs previous 100")).to_be_visible()
+            expect(page.locator("#comparison-board")).to_contain_text("3 recorded individual darts")
+            page.get_by_role("button",name="Previous sample",exact=True).tap()
+            expect(page.locator("#comparison-board")).to_contain_text("No individual darts recorded")
+            page.get_by_role("button",name="Latest sample",exact=True).tap()
+            expect(page.locator("#comparison-board")).to_contain_text("3 recorded individual darts")
+            no_overflow(page)
+            assert len(requests)==count
+            assert not errors,errors
+            print(f"QA {engine} 390px: exact-dart board, equipment, improvement and local sample switching verified with zero extra requests",flush=True)
         browser.close()
 
 

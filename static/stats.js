@@ -19,7 +19,7 @@ function panel(name,html){return '<section class="panel setup"><h2>'+esc(name)+'
 function graph(trend){if(!trend.some(t=>t.average!==null||t.rolling!==null))return '<p class="muted">No scored records yet.</p>';const w=680,h=200,values=trend.flatMap(t=>[t.average,t.rolling]).filter(x=>x!==null),max=Math.max(1,...values)*1.08;const x=i=>30+i*(w-50)/Math.max(1,trend.length-1),y=v=>h-22-v*(h-40)/max;let g='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Individual and rolling three-dart averages" class="trend-chart">';for(let i=0;i<=4;i++){const yy=y(max*i/4);g+='<line x1="30" x2="'+(w-20)+'" y1="'+yy+'" y2="'+yy+'" stroke="#312b36"/><text x="0" y="'+(yy+4)+'" fill="#bdb6c3" font-size="10">'+Math.round(max*i/4)+'</text>'}for(const [field,color] of [["average","#8e8795"],["rolling","#f3b4c6"]]){let prev=null;trend.forEach((t,i)=>{if(t[field]===null){prev=null;return}const p=[x(i),y(t[field])];if(prev)g+='<line x1="'+prev[0]+'" y1="'+prev[1]+'" x2="'+p[0]+'" y2="'+p[1]+'" stroke="'+color+'" stroke-width="2"/>';g+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="2.5" fill="'+color+'"/>';prev=p})}return g+'</svg><p class="muted">Silver: individual average · Pink: rolling average</p>'}
 
 let chartGroup="averages";
-const groups=[["averages","Averages"],["scoring","Scoring"],["finishing","Finishing"],["dartboard","Dartboard"],["equipment","Equipment"]];
+const groups=[["averages","Averages"],["scoring","Scoring"],["finishing","Finishing"],["dartboard","Dartboard"],["equipment","Equipment"],["improvement","Improvement"]];
 function renderEquipment(d){
  const sample=d.unit==="leg"?"legs":"matches";
  const selected=d.period==="last"?"Up to "+d.window+" "+sample+" per type":
@@ -43,6 +43,32 @@ function renderEquipment(d){
    .filter((_,i)=>d.period!=="lifetime"||i<5).map(([label,value])=>[label,value(bar),value(metal)]))+
   '<p class="muted">'+(d.period==="last"?"Each type uses its own preceding window. ":
    d.period==="lifetime"?"":"Change compares against the preceding date window. ")+"Unknown metrics appear as —.</p>");
+}
+function renderImprovement(d){
+ const a=d.improvement,b=d.dart_comparison;
+ if(!a||!b)return "";
+ const signed=(v,s="")=>v==null?"—":(v>0?"+":"")+fmt(v,s);
+ const value=(v,k)=>fmt(v,k.unit==="pp"?"%":"");
+ const status={improved:"Improved",declined:"Declined",changed:"Changed",unchanged:"Unchanged",unavailable:"Not enough data"};
+ const unit=d.unit==="leg"?"legs":"matches";
+ let h=panel("Personal improvement",'<p class="muted">'+a.current_records+' selected / '+a.previous_records+' preceding '+unit+' · same rules, equipment and source filters · differences use displayed rates. Changes are descriptive, not skill grades.</p>'+
+ table(["Metric","Selected","Previous","Change","Direction"],a.metrics.map(k=>[
+ k.label,value(k.current,k)+" · "+k.current_n+" "+k.sample_label,
+ value(k.previous,k)+" · "+k.previous_n+" "+k.sample_label,
+ signed(k.change,k.unit==="pp"?" pp":""),status[k.status]
+ ]))+'<p class="muted">Lower spread means more consistent full visits, not necessarily better scoring. Unknown values or missing comparison windows remain —. Solo and competitive samples follow the selected opponent filter.</p>');
+ const cur=b.current,prev=b.previous;
+ const counts=sample=>new Map(sample.segments.map(s=>[s.segment,s.hits]));
+ const x=counts(cur),y=counts(prev),keys=[...new Set([...x.keys(),...y.keys()])].sort((a,b)=>(x.get(b)||0)-(x.get(a)||0)||a.localeCompare(b));
+ const share=(sample,n)=>sample.darts?100*n/sample.darts:null;
+ const fmtShare=(sample,n)=>fmt(share(sample,n),"%");
+ h+=panel("Last 100 recorded darts vs previous 100",'<p class="muted">Latest '+cur.darts+' and preceding '+prev.darts+' known individual throws in filtered history through the selected end date. Independent of the match/leg window; aggregates and unknown segments are excluded. Frequency is not intended-target accuracy.</p>'+
+ '<div class="quick-choices" role="group" aria-label="Dart sample"><button type="button" data-dart-sample="current" aria-pressed="true" class="selected">Latest sample</button><button type="button" data-dart-sample="previous" aria-pressed="false">Previous sample</button></div><div id="comparison-board"></div>'+
+ '<details class="advanced"><summary>Segment comparison</summary>'+table(["Segment","Latest hits / share","Previous hits / share","Change"],keys.map(k=>{
+ const i=x.get(k)||0,j=y.get(k)||0,p=share(cur,i),q=share(prev,j);
+ return [k,cur.darts?i+" / "+fmtShare(cur,i):"—",prev.darts?j+" / "+fmtShare(prev,j):"—",signed(p==null||q==null?null:Math.round((p-q)*100)/100," pp")];
+ }))+'</details>');
+ return h;
 }
 function renderGraphs(d){
  const c=d.current,unit=d.unit==="leg"?"legs":"matches";
@@ -74,12 +100,26 @@ function renderGraphs(d){
    h+=panel("Checkout length",'<div id="finish-chart"></div><p class="muted">Known dart counts only. Other checkouts are excluded from these bars.</p>');
  }else if(chartGroup==="dartboard"){
    h+=panel("Dartboard frequency",'<div id="dartboard-frequency"></div>');
- }else{
+ }else if(chartGroup==="equipment"){
    h+=renderEquipment(d);
+ }else{
+   h+=renderImprovement(d);
  }
  out.innerHTML=h;
  const board=out.querySelector("#dartboard-frequency");
  if(board)window.PrettyCharts.heatmap(board,c.segments,c.exact_darts);
+ const comparison=out.querySelector("#comparison-board");
+ if(comparison){
+   const showSample=k=>{
+     const sample=d.dart_comparison[k];
+     window.PrettyCharts.heatmap(comparison,sample.segments,sample.darts);
+     out.querySelectorAll("[data-dart-sample]").forEach(b=>{
+       const selected=b.dataset.dartSample===k;b.classList.toggle("selected",selected);b.setAttribute("aria-pressed",String(selected));
+     });
+   };
+   showSample("current");
+   out.querySelectorAll("[data-dart-sample]").forEach(b=>b.addEventListener("click",()=>showSample(b.dataset.dartSample)));
+ }
  for(const task of tasks)window.PrettyCharts.line(out.querySelector("#"+task.id),points,task.series,{title:task.title,timezone:d.filters.timezone,unit:d.unit,...task.opts});
  const dist=out.querySelector("#distribution-chart");if(dist)window.PrettyCharts.bars(dist,c.distribution);
  const finish=out.querySelector("#finish-chart");if(finish)window.PrettyCharts.bars(finish,Object.entries(c.finish_counts).map(([n,count])=>({label:n+" dart"+(n==="1"?"":"s"),count})),{label:"Known checkouts"});
@@ -97,7 +137,7 @@ h+=panel("Competitive results",'<p class="muted">Solo games excluded. Match/set 
 h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"],Object.entries(d.records).map(([k,r])=>[k.replaceAll("_"," "),fmt(r.value),"#"+r.match_id,r.source+" · "+new Intl.DateTimeFormat(undefined,{timeZone:d.filters.timezone,dateStyle:"medium"}).format(new Date(r.played_at*1000))]))+'<p class="muted">Best match average requires at least three completed legs and complete dart counts.</p>');
 h+=panel("Summary-only records",'<p class="muted">Separate from detailed metrics. Rolling summary windows are independent; no inferred visits, legs or dart segments.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
 out.innerHTML=h}
-async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));if(selection.graphOnly){q.set("charts","true");q.set("compare_equipment","true");}const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
+async function load(){const id=++seq;out.textContent="Loading statistics…";try{const q=new URLSearchParams(Object.entries(filters).filter(([k,v])=>v!==""));if(selection.graphOnly){q.set("charts","true");q.set("compare_equipment","true");q.set("improvement","true");}const r=await fetch(base+"/api/stats?"+q);const d=await r.json();if(id!==seq)return;if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Invalid filters");render(d)}catch(e){if(id===seq)out.textContent=e.message}}
 byId("stats-filter").addEventListener("submit",e=>{e.preventDefault();filters=Object.fromEntries(new FormData(e.target));if(selection.onFilters)selection.onFilters(filters);load()});
 load();
 };

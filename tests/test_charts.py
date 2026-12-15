@@ -59,3 +59,53 @@ def test_chart_api_filters_and_owner(tmp_path):
         assert a.get(P+"/api/stats?start=40&charts=true").json()["charts"][-1]["career"]==80
         assert b.get(P+"/api/stats?start=40&charts=true").json()["charts"]==[]
         assert "charts" not in a.get(P+"/api/stats?start=40").json()
+
+
+def test_improvement_nonoverlap_coverage_and_exact_dart_samples():
+    rows=[]
+    for i in range(1,81):
+        darts=["MISS","D20"] if i<=40 else ["D20"]
+        rows.append(dict(game(i,[darts],start=40),dart_type="bar"))
+    # Aggregate checkout must contribute to performance, never the board.
+    rows.append(dict(game(81,[finish()],start=40),dart_type="bar"))
+    rows.append(dict(game(82,[["MISS","MISS","D20"]],start=40),dart_type="metal"))
+    d=stream_report(iter(rows),n=10,dart_type="bar",improvement=True)
+    b=d["dart_comparison"]
+    assert b["current"]["darts"]==100 and b["previous"]["darts"]==20
+    assert sum(s["hits"] for s in b["current"]["segments"])==100
+    assert {s["segment"]:s["hits"] for s in b["previous"]["segments"]}=={"D20":10,"MISS":10}
+    assert {s["segment"]:s["hits"] for s in b["current"]["segments"]}=={"D20":70,"MISS":30}
+    m={v["metric"]:v for v in d["improvement"]["metrics"]}
+    assert m["average"]["current"]==120 and m["average"]["previous"]==120
+    assert m["checkout_pct"]["change"] is None
+    assert m["average"]["current_n"]==10
+    e=stream_report(iter(rows),period="custom",lo=20,hi=41,prev_lo=1,improvement=True)
+    assert e["dart_comparison"]["current"]["darts"]==80
+    assert e["dart_comparison"]["previous"]["darts"]==0
+    assert stream_report(iter([]),improvement=True)["improvement"]["metrics"][0]["change"] is None
+    assert "improvement" not in stream_report(iter(rows))
+
+def test_improvement_api_ownership_equipment_and_correction(tmp_path):
+    import sqlite3
+    from test_history import post
+    with client(tmp_path/"db") as a,client(tmp_path/"db") as b:
+        register(a);register(b,"second");h=headers(a)
+        r=post(a,h,"detailed",start=100,dart_type="bar",visits=[
+            dict(player=0,mode="total",total=60),
+            dict(player=0,mode="dart",darts=["MISS","D20"],checkout_attempts=2)])
+        assert r.status_code==201,r.text
+        m=r.json()
+        url=P+"/api/stats?start=100&dart_type=bar&improvement=true"
+        d=a.get(url).json()
+        assert d["filters"]["rule_version"]==1
+        assert d["dart_comparison"]["current"]["darts"]==2
+        assert b.get(url).json()["dart_comparison"]["current"]["darts"]==0
+        assert a.get(url.replace("dart_type=bar","dart_type=metal")).json()["dart_comparison"]["current"]["darts"]==0
+        r=a.post(P+f"/api/history/{m['id']}/correct",headers=h,json=dict(
+            key="improvement-correction-01",revision=m["revision"],reason="Correct actual darts",
+            visit_id=m["visits"][0]["id"],visit=dict(player=0,mode="dart",darts=["MISS","T20","MISS"])))
+        assert r.status_code==200,r.text
+        assert a.get(url).json()["dart_comparison"]["current"]["darts"]==5
+        with sqlite3.connect(tmp_path/"db") as db:
+            db.execute("UPDATE matches SET rule_version=999 WHERE id=?",(m["id"],))
+        assert a.get(url).json()["dart_comparison"]["current"]["darts"]==0

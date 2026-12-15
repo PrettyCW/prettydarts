@@ -148,3 +148,20 @@ Reviewed Stats and community UI, scoring/network invariants and existing release
 
 ### Honk 6 QA correction
 Deployment 9018a320-d121-422a-9fe2-2672114c95ba at 14cfb44f71b9e6caebdfca01afd7810e5471a224 FAILED: 187 backend passed; browser 4 passed/12 failed because static/hub.js had one excess closing parenthesis in the period comparison renderer, preventing Stats startup. Corrected the syntax, independently parsed the revised hub.js and stats.js, retained all existing browser assertions and release gates. Superseding exact-commit QA required. Owner authorized Prod Honk, but production remains unchanged pending QA and fresh production backup.
+
+
+### v0.2 final acceptance and production release
+Exact commit d98893089329c1948241af72098f0a39b8b6a631: disposable QA 249aba5f-026c-4f07-a78a-7ff4d3f5e177 SUCCESS, 187 backend and 16 browser tests. Owner authorized Prod Honk and restart of previous production version. Verified off-volume snapshot prettydarts/daily/2026-12-15-142259a4faffa528.sqlite3, schema 6, 229376 bytes, 2026-12-15T17:44:25Z. Production pinned to exact accepted SHA, deployment a47a4e1e-1da6-45e5-8a11-9784be6270f3 SUCCESS, independently 187 backend and 16 browser tests. Same mounted volume, startup backup round trip, HTTP health, authenticated Stats/graphs/activity/practice/profile APIs and versioned assets verified from production logs. Production audit identifies on-demand all-player ranking scans, non-X01 career materialization, daily backup retry and dependency ranges as future hardening. No production data copied to QA.
+
+## v0.3 — Advanced Analytics & Competition (owner-approved direction)
+1. Advanced analytics: comparable improvement report, coverage, scoring/finishing/consistency trends, last 100 individual darts vs preceding 100.
+2. Checkout analysis: recorded finishing segments, declared intent where supported, checkout efficiency/history; no inferred intent.
+3. Practice intelligence: evidence-based drill suggestions and personal goals; proposed challenge rules need review.
+4. Account-linked matches and head-to-head: consent, participant privacy, durable mutual confirmation and correction policy.
+5. Competitive systems: seasons/rating history; ELO formula, thresholds and eligibility gated until owner approval.
+6. Competitions: tournaments/brackets/leagues/standings; rule choices gated.
+7. Performance: stream non-X01 career stats, bound ranking discovery, backup retry/health hardening.
+8. KISS UI refinement, 9. final QA, 10. explicit Prod Honk with fresh verified backup.
+
+### Honk 1 — Advanced analytics
+New optional improvement=true on owner-scoped X01 Stats request; existing response unchanged by default. Same current rule version and source/equipment/opponent filters as graph analytics. Improvement table compares weighted selected and nonoverlapping preceding windows (lifetime has no preceding window), with per-metric denominators, signed point/percentage-point differences of displayed rates, descriptive directions, no synthetic rating or sample threshold. Consistency change is neutral. Last 100 known individual darts and preceding up to 100, chronological within filtered history through date-window end, independent of match/leg window; exact segments only, no reconstructed routes or intent, include known misses. Bounded 200-entry deque; per-sample normalized segment frequencies and local single-board sample switching. Preserve existing UI navigation and API, no schema/scoring changes, no new requests or polling. Added coverage, partial samples, filter/owner/version isolation, correction and Chromium/WebKit regression. Validation pending disposable QA. Production remains pinned to v0.2.

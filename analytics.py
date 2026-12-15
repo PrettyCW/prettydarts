@@ -427,7 +427,40 @@ def average_change(current, previous):
             else round(current["average"] - previous["average"], 2))
 
 
-def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all"):
+def improvement_report(current, previous, unit):
+    """Comparable measured changes, never a synthetic skill rating."""
+    rows=[]
+    specs=(
+        ("average","3-dart average","known_darts","known darts","points","higher"),
+        ("checkout_pct","Declared checkout success","checkout_attempts","declared attempts","pp","higher"),
+        ("checkout_visit_pct","Checkout visit success","checkout_eligible_visits","eligible visits","pp","higher"),
+        ("bust_rate","Bust rate","visits","visits","pp","lower"),
+        ("darts_per_win","Darts per winning leg","winning_legs","complete-count wins","darts","lower"),
+        ("consistency","Full-visit standard deviation","consistency_visits","three-dart visits","points","neutral"),
+    )
+    for key,label,denom,coverage,scale,direction in specs:
+        a,b=current[key],previous[key]
+        delta=round(a-b,2) if a is not None and b is not None else None
+        status=("unavailable" if delta is None else "unchanged" if delta==0 else
+                "changed" if direction=="neutral" else
+                "improved" if (delta>0)==(direction=="higher") else "declined")
+        rows.append(dict(metric=key,label=label,current=a,previous=b,change=delta,
+                         current_n=current[denom],previous_n=previous[denom],
+                         sample_label=coverage,unit=scale,status=status))
+    key="matches" if unit=="match" else "legs"
+    return dict(current_records=current[key],previous_records=previous[key],metrics=rows)
+
+def dart_comparison(darts):
+    """Last and preceding nonoverlapping 100 observed individual throws."""
+    recent=list(darts)
+    current,previous=recent[-100:],recent[:-100]
+    def sample(items):
+        counts=Counter(items);n=len(items)
+        return dict(darts=n,segments=[dict(segment=k,hits=v,pct=ratio(v,n,100))
+                                      for k,v in sorted(counts.items(),key=lambda x:(-x[1],x[0]))])
+    return dict(window=100,current=sample(current),previous=sample(previous))
+
+def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_lo=None,*,charts=False,compare_equipment=False,dart_type="all",improvement=False):
     periods=PeriodTotals(period,n);lifetime=Totals()
     equipment={kind: PeriodTotals(period,n) for kind in ("bar","metal")} if compare_equipment else {}
     sm=SummaryTotals();ps=SummaryTotals();sl=SummaryTotals()
@@ -435,6 +468,7 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
     trend=deque(maxlen=min(n,100) if period=="last" else 100)
     rolling=deque();rp=rd=0;selected=0;best={}
     series=ChartSeries(n,min(n,100) if period=="last" else 100) if charts else None
+    observed=deque(maxlen=200) if improvement else None
     def bucket(t):
         if period=="lifetime":return 1
         if period=="last":return 0
@@ -454,6 +488,10 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
                 elif b==-1:ps.add(m["summary"])
             continue
         legs=flatten([m])
+        if observed is not None and included and (hi is None or t<hi):
+            for leg in legs:
+                for visit in leg["visits"]:
+                    observed.extend(visit["darts"] or ())
         whole=Totals();whole.match(m)
         for leg in legs:whole.leg(leg)
         if included:
@@ -487,6 +525,9 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
         records=best,trend=list(trend),trend_total=selected,unit=unit,period=period,window=n)
     if series is not None:result_data["charts"]=list(series.points)
     if compare_equipment:result_data["equipment"]={kind: equipment_metrics(window,unit) for kind,window in equipment.items()}
+    if improvement:
+        result_data["improvement"]=improvement_report(result,prior,unit)
+        result_data["dart_comparison"]=dart_comparison(observed)
     return result_data
 
 def install(site,db,require):
@@ -495,7 +536,7 @@ def install(site,db,require):
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",
               source:Literal["all","live","manual_detail","manual_summary"]="all",
               opponent:str=Query("",max_length=50),period:Literal["last","lifetime","week","month","year","custom"]="last",
-              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False):
+              unit:Literal["match","leg"]="match",n:int=20,dart_type:Literal["all","unspecified","bar","metal"]="all",after:date|None=None,before:date|None=None,charts:bool=False,compare_equipment:bool=False,improvement:bool=False):
         a=require(request)
         if n not in WINDOWS:raise HTTPException(422,"Invalid rolling window")
         tz=ZoneInfo(a["timezone"])
@@ -504,9 +545,9 @@ def install(site,db,require):
             c.execute("BEGIN")
             records = iter_records(c,a["id"],start,in_rule,out_rule,source,opponent,
                 dart_type="all" if compare_equipment else dart_type,
-                rule_version=RULE_VERSION if compare_equipment else None)
+                rule_version=RULE_VERSION if compare_equipment or improvement else None)
             result=stream_report(records,period,unit,n,lo,hi,prev,charts=charts,
-                compare_equipment=compare_equipment,dart_type=dart_type)
+                compare_equipment=compare_equipment,dart_type=dart_type,improvement=improvement)
         result["filters"]=dict(start=start,in_rule=in_rule,out_rule=out_rule,source=source,opponent=opponent,timezone=a["timezone"],dart_type=dart_type)
-        if compare_equipment:result["filters"]["rule_version"]=RULE_VERSION
+        if compare_equipment or improvement:result["filters"]["rule_version"]=RULE_VERSION
         return result
