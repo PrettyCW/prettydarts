@@ -23,6 +23,7 @@ from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
 from modes import install as install_modes
+from activity import install as install_activity
 from community import MIGRATION as COMMUNITY_MIGRATION, install as install_community
 
 PASSWORDS = PasswordHasher()
@@ -178,7 +179,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     def page(title, body, account=None):
         links = " ".join(f'<a class="nav-link {"active" if title==label else ""}" href="{url(p)}">{label}</a>' for p, label in
                          [("/", "Home"), ("/play", "Play"), ("/practice", "Practice"),
-                          ("/history", "History"), ("/stats", "Stats"), ("/more", "More")])
+                          ("/stats", "Stats"), ("/more", "More")])
         auth = (f'<form method="post" action="{url("/logout")}"><input type="hidden" name="csrf" value="{account["csrf"]}"><button>Sign out</button></form>'
                 if account else f'<a href="{url("/login")}">Sign in</a> · <a href="{url("/register")}">Register</a>')
         return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -221,7 +222,7 @@ def create_app(db_path=None, base_path=None, secure=None):
     def home(request: Request):
         a = session(request)
         body = f'<p>Welcome, {escape(a["display_name"])}.</p>' if a else '<p>Track your darts, practice and progress.</p>'
-        return page("Home", body + f'<p><a class="btn-primary" href="{url("/play")}">Play or resume a match</a></p><p class="muted">View your performance in Stats or start a drill in Practice.</p>', a)
+        return page("Home", body + f'<div class="home-actions"><a class="btn-primary" href="{url("/play")}">Play</a><a class="btn-primary" href="{url("/practice")}">Practice</a><a class="btn-primary" href="{url("/stats")}">Stats &amp; history</a></div><p class="muted">All your results, practice sessions and personal records in Stats.</p>', a)
 
     @site.get("/register")
     def registration(request: Request):
@@ -316,44 +317,44 @@ def create_app(db_path=None, base_path=None, secure=None):
     install_practice(site, db, require, csrf_check)
     install_modes(site, db, require, csrf_check)
     install_community(site, db, require, csrf_check)
+    install_activity(site, db, require)
 
     @site.get("/play")
     def play(request: Request):
         a = session(request)
         if not a:
             return redirect("/login")
-        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
-        return page("Play",f'<p><a class="btn-primary" href="{url("/games")}">Cricket, Count Up &amp; Around the Clock</a></p>'+body,a)
+        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
+        return page("Play",f'<div class="quick-choices"><a class="selected" href="{url("/play")}">X01</a><a href="{url("/games?game=count_up")}">Count Up</a><a href="{url("/games?game=cricket")}">Cricket</a><a href="{url("/games?game=clock")}">Around the Clock</a><a href="{url("/games?game=cutthroat")}">Cutthroat</a></div>'+body,a)
 
     @site.get("/history")
     def history(request: Request):
-        a=session(request)
-        if not a:
-            return redirect("/login")
-        body=f'<div id="history" data-base="{url("")}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"></div><script src="{url("/static/history.js")}" defer></script>'
-        return page("History",body,a)
+        return redirect("/stats?tab=history")
 
     @site.get("/stats")
     def stats(request: Request):
         a=session(request)
         if not a:
             return redirect("/login")
-        return page("Stats",f'<p><a class="btn-primary" href="{url("/games?stats=1")}">Other game statistics</a></p><div id="stats" data-base="{url("")}"></div><script src="{url("/static/stats.js")}" defer></script>',a)
+        body=f'<div id="stats-hub" data-base="{url("")}" data-account="{a["id"]}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"><p>Loading statistics…</p></div><script src="{url("/static/history.js")}" defer></script><script src="{url("/static/stats.js")}" defer></script><script src="{url("/static/hub.js")}" defer></script>'
+        return page("Stats",body,a)
 
     @site.get("/practice")
     def practice(request: Request):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<div id="practice" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
+        body=f'<div id="practice" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
         return page("Practice",body,a)
 
     @site.get("/games")
     def games(request: Request):
+        if "stats" in request.query_params:
+            return redirect("/stats?game=count_up")
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<p><a href="{url("/play")}">X01 scoring</a></p><div id="games" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
+        body=f'<div class="quick-choices"><a href="{url("/play")}">X01</a><a href="{url("/games?game=count_up")}">Count Up</a><a href="{url("/games?game=cricket")}">Cricket</a><a href="{url("/games?game=clock")}">Around the Clock</a><a href="{url("/games?game=cutthroat")}">Cutthroat</a></div><div id="games" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
         return page("Play",body,a)
 
     @site.get("/more")
