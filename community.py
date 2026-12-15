@@ -247,8 +247,6 @@ def install(site,db,require,csrf_check):
                    AND config_json=? AND status='completed'""",(r["id"],drill,version,config)):
                     s=json.loads(p["state_json"])
                     value,direction,label=rank_value(drill,conf,s)
-                    if s["target_throws"] and s["target_throws"]<100 and drill in ("P03","P04","P05","P09"):
-                        continue
                     count+=1
                     if best is None or (value<best if direction=="min" else value>best):best=value
                 if best is not None:rows.append(dict(**identity(r),value=best,attempts=count,_value=best))
