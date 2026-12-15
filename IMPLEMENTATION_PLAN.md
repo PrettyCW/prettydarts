@@ -8,7 +8,7 @@ KISS. Preserve raw score granularity and rule versions. Never invent dart observ
 | Honk | Milestone | Acceptance criteria | Status |
 |---|---|---|---|
 | 1 | Foundation | Repo, app skeleton, SQLite migrations, accounts, session security, navigation, health endpoint; auth and ownership tests | Implemented; 7/7 automated tests passed; mounted startup verified |
-| 2 | X01 engine | Pure deterministic rules, legal score enumeration, straight/double in and out, master out, busts, sets/legs, score validation; comprehensive unit tests | Implemented; automated validation pending |
+| 2 | X01 engine | Pure deterministic rules, legal score enumeration, straight/double in and out, master out, busts, sets/legs, score validation; comprehensive unit tests | Implemented; 85/85 combined automated tests passed |
 | 3 | Live scoring | Mobile dual-mode input, multiplier preference, three dart slots, keypad, checkout prompts, undo, save/resume, local players and keyboard controls; integration tests | Planned |
 | 4 | History and corrections | Paginated history, manual summaries, detailed review, audited corrections, revision/idempotency, CSV/JSON export | Planned |
 | 5 | Statistics | Weighted metrics, coverage and N/A, last 10/20/50 and other filters, dashboard, comparisons, records, correct bust/checkout handling | Planned |
@@ -38,3 +38,6 @@ Foundation code and seven regression tests committed at aadc47b65945282fb69717c6
 
 ## Honk 2 implementation
 Prior QA deployment fc7c977f-6f40-49e1-980d-a44353d6a5ef SUCCESS; runtime logs confirm /data volume mount and successful startup. Live HTTP and explicit restart persistence remain release-QA checks. Added pure versioned X01 rules, exact and aggregate visits, legal score and route validation, optional checkout attempt counts, explicit unknown bust counts, immutable match/leg/set transitions and checkout suggestions. Aggregate feasibility is not recorded as a dart observation. Custom starts 2–10001; first-to supports up to 16 players; best-of solo/two-player only to avoid ambiguous multiplayer termination. Web scoring/persistence integration remains Honk 3. Build includes all regression tests. No production changes.
+
+### Honk 2 validation
+Implementation b3e33caa43c17aeff7b8b5e36b4174fe09c8d08d: first Railway build had 84 passed, 1 failed due to an incorrect test expectation (D19 + D11 + MISS is a legal double-in 60). Regression corrected in e2bbd9a6d927f9745d31a86333d51d92827eaa53; deployment b298ea98-500c-467f-b8d5-94ee277af7d9 build logs confirm 85 passed, 1 dependency deprecation warning in 2.56s. Runtime at observation: SUCCESS. Runtime startup not yet confirmed for this build. No production changes. Next: Honk 3, persistent match/visit API and responsive dual-entry interface, resume/undo and local multiplayer.
