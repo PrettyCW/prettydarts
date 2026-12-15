@@ -177,3 +177,56 @@ def test_practice_local_batch_and_no_idle_requests(tmp_path):
             assert not errors,errors
             print("QA browser practice: local target feedback, stable keypad, recovered draft, 6 darts in 2 requests, zero idle requests during 1.5s observation",flush=True)
         browser.close()
+
+
+def test_slow_network_local_scoring_feedback(tmp_path):
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(args=["--no-sandbox"])
+        page=browser.new_page(viewport={"width":390,"height":844})
+        requests=[];errors=[]
+        page.on("request",lambda r:requests.append((r.method,r.url)))
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        with server(tmp_path/"slow.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("slowqa")
+            page.locator('[name=display_name]').fill("Slow QA")
+            page.locator('[name=password]').fill(PASSWORD)
+            page.get_by_role("button",name="Register",exact=True).click()
+            page.goto(base+"/practice")
+            click(page,"select","CUSTOM")
+            page.locator('[name=targets]').fill("T20,D20,BULL")
+            page.locator('[name=repeats]').fill("2")
+            page.locator('[name=dart_limit]').fill("6")
+            page.locator("#practice-start button").click()
+            expect(page.locator(".remaining")).to_have_text("T20")
+            expect(page.locator("#practice-records")).not_to_have_text("Loading…")
+            cdp=page.context.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send("Network.emulateNetworkConditions",dict(offline=False,latency=350,downloadThroughput=50000,uploadThroughput=25000))
+            before=len(requests)
+            samples=[]
+            for ring,dart,wanted in [("T","T20","D20"),("D","D20","BULL")]:
+                elapsed=page.evaluate("""async ([ring,dart,wanted])=>{
+                    document.querySelector('[data-action=mult][data-value='+ring+']').click();
+                    const t=performance.now();
+                    document.querySelector('[data-action=dart][data-value='+dart+']').click();
+                    if(document.querySelector('.remaining').textContent.trim()!==wanted)throw Error('missing local target preview');
+                    await new Promise(resolve=>requestAnimationFrame(resolve));
+                    return performance.now()-t;
+                }""",[ring,dart,wanted])
+                samples.append(elapsed)
+            assert len(requests)==before
+            assert max(samples)<100
+            start=time.perf_counter()
+            click(page,"dart","BULL")
+            expect(page.get_by_text("0 / 3 darts in local visit",exact=True)).to_be_visible()
+            elapsed=(time.perf_counter()-start)*1000
+            assert sum(method=="POST" and url.endswith("/batch") for method,url in requests)==1
+            expect(page.locator(".remaining")).to_have_text("T20")
+            expect(page.locator("#practice-records")).not_to_have_text("Loading…")
+            before=len(requests)
+            page.wait_for_timeout(5000)
+            assert len(requests)==before
+            assert not errors,errors
+            print(f"QA throttled Chromium 350ms latency/400kbps down/200kbps up: local input-to-next-frame {samples[0]:.1f}/{samples[1]:.1f}ms; confirmed visit {elapsed:.0f}ms; 1 batch request; zero idle requests in 5s",flush=True)
+        browser.close()
