@@ -58,3 +58,58 @@ def test_unified_navigation_preserves_legacy_links(tmp_path):
         s=c.get(P+"/stats").text
         assert 'id="stats-hub"' in s and "/static/hub.js" in s
         assert 'href="/prettydarts/history"' not in s
+
+
+def test_practice_progression_weighted_configs_and_undo(tmp_path):
+    path=tmp_path/"db"
+    with client(path) as c:
+        register(c);h=headers(c)
+        # Variable-length around-the-clock: 20 hits in 20 darts vs 20 in 40.
+        def clock(key,ring,miss=False,dart_type="bar"):
+            a=c.post(P+"/api/practice/attempts",headers=h,json=dict(key=key,drill="P18",ring=ring,dart_type=dart_type)).json()
+            i=0
+            for n in range(1,21):
+                for seg in (["MISS",f"S{n}"] if miss else [f"S{n}"]):
+                    if ring=="D":seg=f"D{n}"
+                    r=act(c,h,a,key=f"clock-throw-{i:08}",segment=seg)
+                    assert r.status_code==200,r.text
+                    a=r.json();i+=1
+            assert a["status"]=="completed"
+            return a
+        first=clock("clock-create-first","S")
+        second=clock("clock-create-second","S",True)
+        other=clock("clock-create-double","D")
+        metal=clock("clock-create-metal","S",dart_type="metal")
+        q=f"/api/practice-stats?drill=P18&attempt={first['id']}&dart_type=bar&n=10"
+        d=c.get(P+q).json()
+        assert d["lifetime"]["target_pct"]==66.67
+        assert d["lifetime"]["exact_darts"]==60 and d["lifetime"]["target_throws"]==60
+        assert d["lifetime"]["best"]==20 and d["lifetime"]["best_session"]["id"]==first["id"]
+        assert d["trend"][-1]["rolling"]==30 and d["metric"]=="darts_per_session"
+        assert len(d["configurations"])==2
+        assert c.get(P+f"/api/practice-stats?attempt={other['id']}&dart_type=bar").json()["lifetime"]["sessions"]==1
+        assert c.get(P+f"/api/practice-stats?attempt={metal['id']}&dart_type=metal").json()["lifetime"]["sessions"]==1
+        r=c.post(P+f"/api/practice/attempts/{second['id']}/undo",headers=h,json=dict(key="clock-undo-00000001",revision=second["revision"]))
+        assert r.status_code==200,r.text
+        assert c.get(P+q).json()["lifetime"]["sessions"]==1
+
+def test_practice_progression_aggregate_coverage_and_bounds(tmp_path):
+    path=tmp_path/"db"
+    with client(path) as c:
+        register(c);h=headers(c)
+        p=count_up_practice(c,h,"progress-count-up-create")
+        d=c.get(P+"/api/practice-stats?drill=P02&career=true").json()
+        assert d["lifetime"]["exact_darts"]==0 and d["lifetime"]["darts"]==30
+        assert d["lifetime"]["target_pct"] is None and d["lifetime"]["success_pct"] is None
+        assert d["trend"][0]["individual"]==60 and d["trend"][0]["exact_darts"]==0
+        # Duplicate a completed fixture to check the history bounds without 600 gameplay calls.
+        with sqlite3.connect(path) as db:
+            for i in range(60):
+                db.execute("""INSERT INTO practice_attempts(owner_id,drill,version,config_json,seed,state_json,status,revision,created_at,updated_at,completed_at,create_key,create_hash,dart_type)
+                SELECT owner_id,drill,version,config_json,seed,state_json,status,revision,created_at,updated_at,completed_at+?, ?,create_hash,dart_type FROM practice_attempts WHERE id=?""",(i+1,f"bound-{i}",p["id"]))
+            db.execute("UPDATE practice_attempts SET version=2 WHERE create_key='bound-59'")
+        d=c.get(P+f"/api/practice-stats?attempt={p['id']}&n=10&career=true").json()
+        assert d["lifetime"]["sessions"]==60 and len(d["recent"])==50 and len(d["trend"])==50
+        assert d["current"]["sessions"]==10 and d["previous"]["sessions"]==10
+        assert len(d["configurations"])==2
+        assert d["trend"][-1]["sessions"]==10

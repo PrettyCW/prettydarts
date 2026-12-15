@@ -17,7 +17,26 @@ const rows=items=>items.length?items.map(m=>'<div class="match-row activity-row"
 function save(){try{localStorage.setItem("prettydarts-stats-"+account,JSON.stringify({period,dartType}))}catch(_){}}
 async function get(path,params={}){const r=await fetch(base+path+"?"+new URLSearchParams(params));const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Request rejected");return d}
 function compare(title,values,report){const cols=["current","previous","lifetime"];const metrics=values.filter(([_,k])=>cols.some(c=>report[c]?.[k]!=null));return panel(title,tiles(metrics.slice(0,4).map(([name,k])=>[name,(period==="career"?report.lifetime:report.current)[k]]))+'<details class="advanced"><summary>Period comparison</summary><div class="table-scroll"><table><thead><tr><th>Metric</th><th>Selected</th><th>Previous</th><th>Career</th></tr></thead><tbody>'+metrics.map(([name,k])=>'<tr><td>'+esc(name)+'</td>'+cols.map(c=>'<td>'+fmt(report[c]?.[k])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div></details>')}
-function practiceReport(d){return compare(d.name+" · Practice",[["Sessions","sessions"],["3-dart average","average"],["Average score","mean_score"],[d.record_label||"Personal best","best"],["Darts","darts"],["Points","points"],["Target hit %","target_pct"],["Success %","success_pct"],["Known target darts","target_throws"],["Attempts","attempts"]],d)+'<p class="muted">Same drill configuration and rule version'+(d.config&&Object.keys(d.config).length?" · "+esc(JSON.stringify(d.config)):"")+'. Practice results are separate from matches.</p>'}
+const practiceMetrics={average:"3-dart average",target_pct:"Target hit %",success_pct:"Successful checkout attempts %",mean_score:"Average Bob’s score",darts_per_session:"Darts per completed session"};
+const configLabel=c=>c==null?"No configuration":Object.entries(c).map(([k,v])=>k.replaceAll("_"," ")+": "+(Array.isArray(v)?v.join(", "):v)).join(" · ")||"Standard";
+function practiceReport(d){
+ const selected=period==="career"?d.lifetime:d.current,metric=practiceMetrics[d.metric]||"Performance",best=d.lifetime.best_session;
+ const choices=d.configurations||[];
+ let h=panel(d.name+" · Practice",tiles([["Completed sessions",selected.sessions],[metric,d.metric?selected[d.metric]:null],["Career personal best · "+(d.record_label||"Result"),d.lifetime.best]])+
+   '<p class="muted">Rule v'+esc(d.version)+' · '+esc(configLabel(d.config))+' · '+esc(label(equipment,d.dart_type))+' · Practice only</p>'+
+   '<p class="muted">Coverage: '+selected.exact_darts+' / '+selected.darts+' individual darts recorded · '+selected.target_throws+' known target throws · '+selected.attempts+' completed checkout attempts. Unknown rates are —.</p>'+
+   (best?'<div class="match-row"><div>Personal best · '+esc(date(best.played_at))+' · '+esc(label(equipment,best.dart_type))+'</div><button data-view="'+best.id+'" data-kind="practice">View</button></div>':"")+
+   (choices.length>1?'<details class="advanced"><summary>Drill configurations</summary>'+choices.map(c=>'<div class="match-row"><div>'+esc(configLabel(c.config))+' · v'+c.version+' · '+c.sessions+' sessions</div><button type="button" data-group="configuration" data-value="'+c.attempt+'" '+(c.attempt===d.selected_attempt?'disabled':'')+'>Select</button></div>').join("")+(d.more_configurations?'<p class="muted">Latest 100 configurations. Older sessions remain accessible through History.</p>':"")+'</details>':""));
+ h+=panel("Recent practice results",d.recent.length?'<div class="table-scroll"><table><thead><tr><th>Date</th><th>Result</th><th>'+esc(metric)+'</th><th>Recorded darts</th><th></th></tr></thead><tbody>'+[...d.recent].reverse().map(x=>'<tr><td>'+esc(date(x.played_at))+' · '+esc(label(equipment,x.dart_type))+'</td><td>'+fmt(x.record_value)+'</td><td>'+fmt(d.metric==="mean_score"?x.metrics.score:d.metric==="darts_per_session"?x.metrics.throws:x.metrics[d.metric])+'</td><td>'+x.metrics.exact_darts+' / '+x.metrics.throws+'</td><td><button data-view="'+x.id+'" data-kind="practice">View</button></td></tr>').join("")+'</tbody></table></div>':'<p class="muted">No completed comparable sessions yet.</p>');
+ h+=panel("Practice progression",'<p class="muted">Latest '+d.trend.length+' of '+selected.sessions+' selected sessions · weighted rolling '+(d.window||20)+' · earlier comparable sessions may contribute to the rolling line.</p><div id="practice-trend" class="analytics-chart"></div>');
+ h+=compare("Practice period comparison",[["Sessions","sessions"],[metric,d.metric||"average"],["Darts","darts"],["Exact individual darts","exact_darts"],["Points","points"],["Target hit %","target_pct"],["Known target throws","target_throws"],["Target hits","hits"],["Checkout success %","success_pct"],["Successful attempts","successes"],["Attempts","attempts"],["Darts per successful finish","darts_per_finish"]],d);
+ return h;
+}
+function drawPractice(out,d){
+ const node=out.querySelector("#practice-trend");if(!node)return;
+ const metric=practiceMetrics[d.metric]||"Practice performance",pct=d.metric==="target_pct"||d.metric==="success_pct";
+ window.PrettyCharts.line(node,d.trend,[["individual","Session"],["rolling","Rolling "+(d.window||20)]],{title:metric,unit:"practice",timezone:root.dataset.timezone,suffix:pct?"%":"",ceiling:pct?100:null,coverage:[["sessions","Rolling sessions"],["darts","Rolling darts"],["exact_darts","Recorded individual darts"],["target_throws","Known target throws"],["attempts","Checkout attempts"]]});
+}
 function modeReport(d){return compare(label(categories,d.game)+" · Matches",[["Sessions","matches"],...(d.game==="count_up"?[["3-dart average","average"],["Best score","best_score"],["Points","points"]]:d.game==="clock"?[["Target hit %","target_pct"],["Fewest darts","best_clock_darts"]]:[["Marks / 3 darts","marks_per_round"],["Raw marks / 3 darts","raw_marks_per_round"],["Points","points"]]),["Darts","darts"],["Visits","visits"],["Exact individual darts","exact_darts"],["Competitive wins","wins"],["Win %","win_pct"],["Draws","draws"],["Losses","losses"]],d)}
 async function render(){
  const current=++seq;save();
@@ -26,13 +45,13 @@ async function render(){
  if(tab==="history"){window.PrettyHistory(out,{category:game,dartType,...(detail||{})});detail=null;return}
  if(tab==="graphs"){
     if(game==="all"||game==="x01"){window.PrettyX01(out,{period,n:period==="career"?50:period,dartType,graphOnly:true});return}
-    out.innerHTML=panel("Performance graphs",'<p>Detailed graphs for this mode are part of the analytics update. Your saved results and current statistics are already available in Overview and History.</p>');return
+    if(game!=="practice"&&game!=="count_up"){out.innerHTML=panel("Performance graphs",'<p>Detailed graphs for this mode are part of the analytics update. Your saved results and current statistics are already available in Overview and History.</p>');return}
  }
  try{
     const n=period==="career"?50:period;
     if(game==="x01"){window.PrettyX01(out,{period,n,dartType});return}
     const activity=await get("/api/activity",{category:game,dart_type:dartType,limit:10});if(current!==seq)return;
-    let h="";
+    let h="",practiceData=null;
     if(game==="all"){
       const m=activity.completed_matches,p=activity.completed_practice;
       h=panel("Career activity",tiles([["Completed matches",Object.values(m).reduce((a,b)=>a+b,0)],["Practice sessions",Object.values(p).reduce((a,b)=>a+b,0)]])+'<p class="muted">Choose a game for its performance statistics. Unlike scoring systems are never averaged together.</p>')+panel("Your games",categories.filter(([k])=>k!=="all").map(([k,l])=>'<div class="match-row"><div><strong>'+esc(l)+'</strong><div class="muted">'+(k==="practice"?Object.values(p).reduce((a,b)=>a+b,0):(m[k]||0)+(k==="count_up"?(p.P02||0):0))+' completed sessions</div></div><button data-group="game" data-value="'+k+'">Stats</button></div>').join(""));
@@ -40,16 +59,16 @@ async function render(){
       const catalog=await get("/api/practice/catalog");if(current!==seq)return;
       const completed=activity.completed_practice;
       const choices=catalog.drills.filter(d=>completed[d.id]||d.id===drill);
-      h=panel("Choose a drill",buttons("drill",choices.map(d=>[d.id,d.name+" ("+(completed[d.id]||0)+")"]),drill)+'<details class="advanced"><summary>All drills</summary>'+buttons("drill",catalog.drills.filter(d=>!choices.includes(d)).map(d=>[d.id,d.name]),drill)+'</details>');
-      const d=await get("/api/practice-stats",{drill,dart_type:dartType,n,...(attempt?{attempt}:{})});if(current!==seq)return;h+=practiceReport(d);
+      const chooser=panel("Choose a drill",buttons("drill",choices.map(d=>[d.id,d.name+" ("+(completed[d.id]||0)+")"]),drill)+'<details class="advanced"><summary>All drills</summary>'+buttons("drill",catalog.drills.filter(d=>!choices.includes(d)).map(d=>[d.id,d.name]),drill)+'</details>');
+      const d=await get("/api/practice-stats",{drill,dart_type:dartType,n,career:period==="career",...(attempt?{attempt}:{})});if(current!==seq)return;practiceData=d;h=practiceReport(d)+chooser;
     }else{
       const d=await get("/api/game-stats",{game,dart_type:dartType,n,rounds,ring});if(current!==seq)return;
-      h=modeReport(d);
+      h=tab==="graphs"?"":modeReport(d);
       if(game==="count_up"){
-        const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n});if(current!==seq)return;h+=practiceReport(p);
+        const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n,career:period==="career"});if(current!==seq)return;practiceData=p;h+=practiceReport(p);if(tab==="graphs")h+='<p class="muted">Count Up match statistics remain separate in Overview.</p>';
       }
     }
-    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');out.innerHTML=game==="all"?recent+h:h+recent;
+    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');out.innerHTML=game==="all"?recent+h:h+recent;if(practiceData)drawPractice(out,practiceData);
  }catch(e){if(current===seq)out.textContent=e.message}
 }
 root.addEventListener("click",e=>{
@@ -57,7 +76,7 @@ root.addEventListener("click",e=>{
  if(b.hasAttribute("data-view")){detail={id:Number(b.dataset.view),kind:b.dataset.kind};tab="history";render();return}
  if(b.hasAttribute("data-apply")){rounds=Math.min(99,Math.max(1,Number(root.querySelector("#hub-rounds")?.value)||10));ring=root.querySelector("#hub-ring")?.value||"any";render();return}
  const group=b.dataset.group,value=b.dataset.value;if(!group)return;
- if(group==="view")tab=value;else if(group==="game"){game=value;attempt=null}else if(group==="period")period=value==="career"?"career":Number(value);else if(group==="equipment")dartType=value;else if(group==="drill"){drill=value;attempt=null}
+ if(group==="view")tab=value;else if(group==="game"){game=value;attempt=null}else if(group==="period")period=value==="career"?"career":Number(value);else if(group==="equipment"){dartType=value;attempt=null}else if(group==="drill"){drill=value;attempt=null}else if(group==="configuration"){attempt=Number(value)}
  detail=null;render();
 });
 render();

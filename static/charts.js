@@ -7,12 +7,12 @@ function line(container,points,series,{title="",suffix="",timezone="UTC",unit="m
  const valid=points.flatMap(p=>series.map(s=>p[s[0]])).filter(Number.isFinite);
  if(!valid.length){container.innerHTML='<p class="muted">No recorded values for '+esc(title.toLowerCase())+'.</p>';return}
  const w=640,h=240,left=50,right=16,top=14,bottom=32;
- const max=ceiling??Math.max(1,...valid)*1.08;
+ const min=Math.min(0,...valid),max=ceiling??Math.max(1,...valid)*1.08;
  const x=i=>left+(w-left-right)*(points.length===1?.5:i/(points.length-1));
- const y=v=>h-bottom-(h-top-bottom)*v/max;
+ const y=v=>h-bottom-(h-top-bottom)*(v-min)/(max-min);
  const date=t=>new Intl.DateTimeFormat(undefined,{timeZone:timezone,dateStyle:"medium"}).format(new Date(t*1000));
  let g='<svg class="analytics-svg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(title)+'">';
- for(let i=0;i<=4;i++){const val=max*i/4,yy=y(val);g+='<line x1="'+left+'" x2="'+(w-right)+'" y1="'+yy+'" y2="'+yy+'" stroke="#393340"/><text x="'+(left-5)+'" y="'+(yy+5)+'" text-anchor="end" font-size="13" fill="#bdb6c3">'+esc(fmt(val,suffix))+'</text>'}
+ for(let i=0;i<=4;i++){const val=min+(max-min)*i/4,yy=y(val);g+='<line x1="'+left+'" x2="'+(w-right)+'" y1="'+yy+'" y2="'+yy+'" stroke="#393340"/><text x="'+(left-5)+'" y="'+(yy+5)+'" text-anchor="end" font-size="13" fill="#bdb6c3">'+esc(fmt(val,suffix))+'</text>'}
  series.forEach(([field,name],j)=>{
   let prev=null;points.forEach((p,i)=>{const v=p[field];if(!Number.isFinite(v)){prev=null;return}const a=x(i),b=y(v);if(prev)g+='<line x1="'+prev[0]+'" y1="'+prev[1]+'" x2="'+a+'" y2="'+b+'" stroke="'+colors[j]+'" stroke-width="2.5"/>';g+='<circle cx="'+a+'" cy="'+b+'" r="'+(points.length<25?3.4:1.9)+'" fill="'+colors[j]+'"/>';prev=[a,b]});
  });
@@ -23,7 +23,7 @@ function line(container,points,series,{title="",suffix="",timezone="UTC",unit="m
  const svg=container.querySelector("svg"),range=container.querySelector("input"),cursor=container.querySelector(".chart-cursor"),out=container.querySelector(".chart-values");
  let selected=-1;
  function show(i){i=Math.max(0,Math.min(points.length-1,Math.round(i)));if(i===selected)return;selected=i;range.value=i;cursor.setAttribute("x1",x(i));cursor.setAttribute("x2",x(i));const p=points[i];
-  out.innerHTML='<strong>'+esc(date(p.played_at)+" · Match #"+p.match_id+(unit==="leg"&&p.leg?" · Leg "+p.leg:""))+'</strong><div class="chart-value-grid">'+series.map(([field,name])=>'<span>'+esc(name)+' <b>'+esc(fmt(p[field],suffix))+'</b></span>').join("")+'</div>'+(coverage.length?'<p class="muted">'+coverage.map(([field,name])=>esc(name+": "+fmt(p[field]))).join(" · ")+'</p>':"");
+  out.innerHTML='<strong>'+esc(date(p.played_at)+(unit==="practice"?" · Practice #"+p.id:" · Match #"+p.match_id+(unit==="leg"&&p.leg?" · Leg "+p.leg:"")))+'</strong><div class="chart-value-grid">'+series.map(([field,name])=>'<span>'+esc(name)+' <b>'+esc(fmt(p[field],suffix))+'</b></span>').join("")+'</div>'+(coverage.length?'<p class="muted">'+coverage.map(([field,name])=>esc(name+": "+fmt(p[field]))).join(" · ")+'</p>':"");
  }
  range.addEventListener("input",()=>show(Number(range.value)));
  function pointer(e){const r=svg.getBoundingClientRect();if(!r.width)return;const local=(e.clientX-r.left)*w/r.width;show((local-left)/(w-left-right)*(points.length-1))}

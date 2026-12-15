@@ -384,3 +384,51 @@ def test_dartboard_and_equipment_mobile(tmp_path, engine):
             assert not errors, errors
             print(f"QA {engine} 390px: exact-dart board touch and keyboard, equipment coverage and zero extra requests verified",flush=True)
         browser.close()
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_practice_progression_mobile(tmp_path, engine):
+    with sync_playwright() as pw:
+        browser=getattr(pw,engine).launch(**({"args":["--no-sandbox"]} if engine=="chromium" else {}))
+        page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+        errors=[];requests=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.on("request",lambda r:requests.append(r.url))
+        with server(tmp_path/"progression.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("practiceqa")
+            page.locator('[name=display_name]').fill("Practice QA")
+            page.locator('[name=password]').fill("a")
+            page.get_by_role("button",name="Register",exact=True).click()
+            page.wait_for_url(base+"/")
+            page.goto(base+"/stats?game=practice")
+            headers={"X-CSRF-Token":page.locator("#stats-hub").get_attribute("data-csrf")}
+            for kind,total in (("bar",60),("metal",90)):
+                r=page.request.post(base+"/api/practice/attempts",headers=headers,data=dict(key=f"practice-create-{kind}",drill="P02",dart_type=kind))
+                assert r.status==201,r.text()
+                a=r.json()
+                for i in range(10):
+                    r=page.request.post(base+f"/api/practice/attempts/{a['id']}/throw",headers=headers,data=dict(key=f"practice-throw-{i:08}",revision=a["revision"],mode="total",total=total))
+                    assert r.status==200,r.text()
+                    a=r.json()
+            page.goto(base+"/stats?game=practice&tab=graphs")
+            expect(page.get_by_role("heading",name="Practice progression")).to_be_visible()
+            expect(page.locator("#practice-trend .chart-values")).to_contain_text("Rolling 10 75")
+            expect(page.locator("#practice-trend .chart-values")).to_contain_text("Recorded individual darts: 0")
+            before=len(requests)
+            page.locator("#practice-trend input").fill("0")
+            expect(page.locator("#practice-trend .chart-values")).to_contain_text("Session 60")
+            assert len(requests)==before
+            no_overflow(page)
+            page.locator(".hub-filters summary").click()
+            page.locator('[data-group="equipment"][data-value="bar"]').click()
+            expect(page.locator("#practice-trend .chart-values")).to_contain_text("Rolling 10 60")
+            page.get_by_role("button",name="Count Up",exact=True).click()
+            expect(page.get_by_role("heading",name="Count Up · Practice")).to_be_visible()
+            page.get_by_role("button",name="Overview",exact=True).click()
+            expect(page.get_by_role("heading",name="Count Up · Matches")).to_be_visible()
+            expect(page.get_by_role("heading",name="Count Up · Practice")).to_be_visible()
+            no_overflow(page)
+            assert not errors,errors
+            print(f"QA {engine}: practice trend, aggregate coverage, local inspection, equipment filter, Count Up separation and mobile bounds verified",flush=True)
+        browser.close()
