@@ -125,3 +125,55 @@ def test_real_browser_release(tmp_path,viewport):
             assert not errors,errors
         print(f"QA real Chromium {viewport['width']}x{viewport['height']}: auth, dual input, resume, checkout, export, stats, practice, Count Up, privacy, process restart passed",flush=True)
         browser.close()
+
+
+def test_practice_local_batch_and_no_idle_requests(tmp_path):
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(args=["--no-sandbox"])
+        page=browser.new_page(viewport={"width":390,"height":844})
+        requests=[];errors=[]
+        page.on("request",lambda r:requests.append((r.method,r.url)))
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        with server(tmp_path/"batch.sqlite3") as base:
+            page.goto(base+"/register")
+            page.locator('[name=username]').fill("batchqa")
+            page.locator('[name=display_name]').fill("Batch QA")
+            page.locator('[name=password]').fill(PASSWORD)
+            page.get_by_role("button",name="Register",exact=True).click()
+            page.goto(base+"/practice")
+            click(page,"select","CUSTOM")
+            page.locator('[name=targets]').fill("T20,D20,BULL")
+            page.locator('[name=repeats]').fill("2")
+            page.locator('[name=dart_limit]').fill("6")
+            page.locator("#practice-start button").click()
+            expect(page.locator(".remaining")).to_have_text("T20")
+            expect(page.locator("#practice-records")).not_to_have_text("Loading…")
+            page.evaluate("window.padNode=document.querySelector('.dart-grid button')")
+            baseline=len(requests)
+            click(page,"mult","T");click(page,"dart","T20")
+            expect(page.locator(".remaining")).to_have_text("D20")
+            click(page,"mult","D");click(page,"dart","D20")
+            expect(page.locator(".remaining")).to_have_text("BULL")
+            assert page.evaluate("window.padNode===document.querySelector('.dart-grid button')")
+            assert len(requests)==baseline
+            # Draft survives reloading the same browser tab without sending scores.
+            page.reload()
+            page.get_by_role("button",name="Resume",exact=True).first.click()
+            expect(page.locator(".remaining")).to_have_text("BULL")
+            expect(page.get_by_text("Pending: T20 D20",exact=True)).to_be_visible()
+            click(page,"dart","BULL")
+            expect(page.locator(".remaining")).to_have_text("T20")
+            expect(page.get_by_text("0 / 3 darts in local visit",exact=True)).to_be_visible()
+            expect(page.locator("#practice-records")).not_to_have_text("Loading…")
+            assert sum(method=="POST" and url.endswith("/batch") for method,url in requests)==1
+            assert not any(method=="POST" and url.endswith("/throw") for method,url in requests)
+            before=len(requests)
+            page.wait_for_timeout(1500)
+            assert len(requests)==before
+            click(page,"mult","T");click(page,"dart","T20")
+            click(page,"mult","D");click(page,"dart","D20");click(page,"dart","BULL")
+            expect(page.get_by_role("heading",name="Practice complete")).to_be_visible()
+            assert sum(method=="POST" and url.endswith("/batch") for method,url in requests)==2
+            assert not errors,errors
+            print("QA browser practice: local target feedback, stable keypad, recovered draft, 6 darts in 2 requests, zero idle requests during 1.5s observation",flush=True)
+        browser.close()
