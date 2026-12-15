@@ -1,0 +1,256 @@
+"""Opt-in social and ranking features. All posted scores are self-reported."""
+import json
+import time
+from fractions import Fraction
+from typing import Literal
+from fastapi import HTTPException, Query, Request
+from pydantic import Field
+from live import Model, encode
+from analytics import load
+from practice import CATALOG, VERSION as DRILL_VERSION, rank_value
+
+MIGRATION=(
+ "ALTER TABLE accounts ADD COLUMN leaderboard_opt_in INTEGER NOT NULL DEFAULT 0 CHECK(leaderboard_opt_in IN (0,1))",
+ """CREATE TABLE friendships(lo INTEGER NOT NULL REFERENCES accounts(id),hi INTEGER NOT NULL REFERENCES accounts(id),
+ requester INTEGER NOT NULL REFERENCES accounts(id),status TEXT NOT NULL CHECK(status IN ('pending','accepted')),
+ created_at INTEGER NOT NULL,PRIMARY KEY(lo,hi),CHECK(lo<hi),CHECK(requester=lo OR requester=hi))""",
+ """CREATE TABLE blocks(owner_id INTEGER NOT NULL REFERENCES accounts(id),target_id INTEGER NOT NULL REFERENCES accounts(id),
+ created_at INTEGER NOT NULL,PRIMARY KEY(owner_id,target_id),CHECK(owner_id!=target_id))""",
+ """CREATE TABLE reports(id INTEGER PRIMARY KEY,reporter_id INTEGER NOT NULL REFERENCES accounts(id),
+ target_id INTEGER NOT NULL REFERENCES accounts(id),category TEXT NOT NULL,reason TEXT NOT NULL,
+ created_at INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'open',CHECK(reporter_id!=target_id))""",
+ "CREATE INDEX reports_reporter ON reports(reporter_id,created_at)",
+ "CREATE INDEX accounts_discovery ON accounts(public_profile,leaderboard_opt_in,id)"
+)
+SOURCES=("live","manual_detail")
+DIVISIONS=("Bronze","Silver","Gold","Platinum","Diamond","Master","Grandmaster","Elite","Legend")
+class Privacy(Model):
+    public_profile:bool
+    leaderboard_opt_in:bool
+class Social(Model):
+    target:int=Field(ge=1)
+    action:Literal["request","accept","remove","block","unblock"]
+class Report(Model):
+    target:int=Field(ge=1)
+    category:Literal["profile","score","conduct"]
+    reason:str=Field(min_length=1,max_length=500)
+
+def identity(a):
+    return dict(id=a["id"],username=a["username"],display_name=a["display_name"])
+
+def eligible(records,scope):
+    return [l for m in records if m["summary"] is None and (len(m["names"])>1)==(scope=="competitive")
+            for l in m["legs"] if l["visits"] and all(v["dart_count"] is not None for v in l["visits"])]
+
+def avg(legs):
+    d=sum(v["dart_count"] for l in legs for v in l["visits"])
+    p=sum(v["credited"] for l in legs for v in l["visits"])
+    return Fraction(3*p,d) if d else None
+
+def division(value,n):
+    if n<50 or value is None:return "Provisional"
+    return DIVISIONS[min(8,max(0,int(value//10)-2))]
+
+def sample(records,scope,n=50):
+    legs=eligible(records,scope)[-n:]
+    a=avg(legs)
+    # Checkout intent is only known when explicitly recorded; do not infer misses.
+    visits=[v for l in legs for v in l["visits"]]
+    known=[v for v in visits if v["checkout_attempts"] is not None]
+    attempts=sum(v["checkout_attempts"] for v in known)
+    finishes=sum(v["checkout"] for v in known)
+    return dict(legs=len(legs),average=round(float(a),2) if a is not None else None,
+                division=division(avg(legs[-50:]),min(50,len(legs))),ranked=len(legs)>=50,
+                attempts=attempts,checkout_pct=round(100*finishes/attempts,2) if attempts else None),a,finishes
+
+def achievements(c,owner):
+    # Career counts across completed detailed games. Practice and summary-only excluded.
+    visits=[];matches=0;standard=[]
+    rows=c.execute("SELECT * FROM matches WHERE owner_id=? AND status='completed' AND source IN ('live','manual_detail')",(owner,)).fetchall()
+    for r in rows:
+        matches+=1
+        for v in c.execute("SELECT result_json FROM visits WHERE match_id=? AND player=0 AND undone_at IS NULL",(r["id"],)):
+            visits.append(json.loads(v["result_json"])["visit"])
+    for source in SOURCES:
+        standard.extend(load(c,owner,501,"straight","double",source,""))
+    xvis=[v for m in standard for l in m["legs"] for v in l["visits"]]
+    darts=sum(v["dart_count"] or 0 for v in visits)
+    n180=sum(v["credited"]==180 for v in xvis)
+    n100=sum(v["credited"]>=100 for v in xvis)
+    nine=any(l["winner"]==0 and l["visits"] and all(v["dart_count"] is not None for v in l["visits"])
+             and sum(v["dart_count"] for v in l["visits"])==9 for m in standard for l in m["legs"])
+    checkout170=any(v["checkout"] and v["before"]["remaining"]==170 for v in xvis)
+    entries=[("first_180","First 180",n180,1),("hundred_180","100 maximums",n180,100),
+             ("nine_dart","Nine-dart 501",int(nine),1),("checkout_170","170 checkout",int(checkout170),1),
+             ("thousand_tons","1,000 100+ visits",n100,1000),("career_matches","100 career matches",matches,100),
+             ("career_darts","100,000 known darts",darts,100000)]
+    # Use highest current qualifying 50-leg average across distinct sources and scopes.
+    avgs=[]
+    for source in SOURCES:
+        records=[m for m in standard if m["source"]==source]
+        for scope in ("solo","competitive"):
+            legs=eligible(records,scope)[-50:]
+            if len(legs)==50:avgs.append(avg(legs))
+    best=max(avgs,default=Fraction(0))
+    entries.extend((f"avg_{n}",f"{n} average over 50 legs",round(float(best),2),n) for n in range(50,101,10))
+    return [dict(id=k,name=name,progress=progress,goal=goal,unlocked=(best>=goal if k.startswith("avg_") else progress>=goal))
+            for k,name,progress,goal in entries]
+
+def rank(rows,reverse):
+    rows.sort(key=lambda r:(-r["_value"] if reverse else r["_value"],r["id"]))
+    last=None;position=0
+    for i,r in enumerate(rows,1):
+        value=r.pop("_value")
+        if value!=last:position=i;last=value
+        r["rank"]=position
+    return rows
+
+def install(site,db,require,csrf_check):
+    def check(request):
+        a=require(request);csrf_check(request,request.headers.get("x-csrf-token",""),a);return a
+    def blocked(c,a,b):
+        return c.execute("SELECT 1 FROM blocks WHERE (owner_id=? AND target_id=?) OR (owner_id=? AND target_id=?)",(a,b,b,a)).fetchone() is not None
+    def visible(c,a,b):
+        row=c.execute("SELECT id,username,display_name,public_profile,leaderboard_opt_in FROM accounts WHERE id=?",(b,)).fetchone()
+        if not row or a!=b and (not row["public_profile"] or blocked(c,a,b)):raise HTTPException(404,"Player not found")
+        return row
+    def candidates(c,a,ranked=False):
+        return c.execute("""SELECT id,username,display_name,public_profile,leaderboard_opt_in FROM accounts
+          WHERE public_profile=1 AND (?=0 OR leaderboard_opt_in=1)
+          AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner_id=? AND target_id=accounts.id) OR (target_id=? AND owner_id=accounts.id))
+          ORDER BY id""",(int(ranked),a,a)).fetchall()
+
+    @site.get("/api/community/privacy")
+    def privacy(request:Request):
+        a=require(request)
+        return dict(public_profile=bool(a["public_profile"]),leaderboard_opt_in=bool(a["leaderboard_opt_in"]))
+    @site.post("/api/community/privacy")
+    def change_privacy(request:Request,body:Privacy):
+        a=check(request)
+        if body.leaderboard_opt_in and not body.public_profile:raise HTTPException(422,"Leaderboard participation requires a public profile")
+        with db() as c:
+            c.execute("UPDATE accounts SET public_profile=?,leaderboard_opt_in=? WHERE id=?",(body.public_profile,body.leaderboard_opt_in,a["id"]))
+            if not body.public_profile:
+                c.execute("DELETE FROM friendships WHERE status='pending' AND (lo=? OR hi=?)",(a["id"],a["id"]))
+        return body.model_dump()
+
+    @site.get("/api/community/players")
+    def players(request:Request,q:str=Query("",max_length=50),page:int=Query(1,ge=1,le=100000)):
+        a=require(request)
+        with db() as c:
+            rows=[identity(r) for r in candidates(c,a["id"]) if q.casefold() in r["username"].casefold() or q.casefold() in r["display_name"].casefold()]
+        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page)
+
+    @site.get("/api/community/players/{target}")
+    def profile(request:Request,target:int,source:Literal["live","manual_detail"]="live",scope:Literal["solo","competitive"]="competitive"):
+        a=require(request)
+        with db() as c:
+            c.execute("BEGIN");r=visible(c,a["id"],target)
+            stats,_,_=sample(load(c,target,501,"straight","double",source,""),scope)
+            return dict(**identity(r),source=source,scope=scope,stats=stats,
+                        achievements=[x for x in achievements(c,target) if x["unlocked"]])
+    @site.get("/api/community/achievements")
+    def own_achievements(request:Request):
+        a=require(request)
+        with db() as c:
+            c.execute("BEGIN");return achievements(c,a["id"])
+
+    @site.get("/api/community/friends")
+    def friends(request:Request):
+        a=require(request);uid=a["id"]
+        with db() as c:
+            rows=c.execute("""SELECT a.id,a.username,a.display_name,a.public_profile,f.status,f.requester
+                FROM friendships f JOIN accounts a ON a.id=CASE WHEN f.lo=? THEN f.hi ELSE f.lo END
+                WHERE f.lo=? OR f.hi=? ORDER BY a.username""",(uid,uid,uid)).fetchall()
+            blocks=c.execute("SELECT a.id,a.username,a.display_name FROM blocks b JOIN accounts a ON a.id=b.target_id WHERE b.owner_id=? ORDER BY a.username",(uid,)).fetchall()
+            return dict(friends=[dict(**identity(r),public_profile=bool(r["public_profile"]),status=r["status"],incoming=r["requester"]!=uid) for r in rows],blocked=[identity(r) for r in blocks])
+
+    @site.post("/api/community/friends")
+    def social(request:Request,body:Social):
+        a=check(request);uid=a["id"];target=body.target
+        if uid==target:raise HTTPException(422,"Cannot act on yourself")
+        lo,hi=sorted((uid,target));now=int(time.time())
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row=c.execute("SELECT * FROM friendships WHERE lo=? AND hi=?",(lo,hi)).fetchone()
+            if body.action=="request":
+                visible(c,uid,target)
+                if not c.execute("SELECT public_profile FROM accounts WHERE id=?",(uid,)).fetchone()[0]:
+                    raise HTTPException(409,"Enable your public profile to send a friend request")
+                if row:return dict(status=row["status"])
+                if c.execute("SELECT count(*) FROM friendships WHERE requester=? AND status='pending'",(uid,)).fetchone()[0]>=50:
+                    raise HTTPException(429,"Too many pending requests")
+                c.execute("INSERT INTO friendships VALUES(?,?,?,'pending',?)",(lo,hi,uid,now))
+            elif body.action=="accept":
+                if not row or row["requester"]==uid:raise HTTPException(409,"No incoming request")
+                visible(c,uid,target)
+                if not c.execute("SELECT public_profile FROM accounts WHERE id=?",(uid,)).fetchone()[0]:raise HTTPException(409,"Profile is private")
+                c.execute("UPDATE friendships SET status='accepted' WHERE lo=? AND hi=?",(lo,hi))
+            elif body.action=="remove":
+                c.execute("DELETE FROM friendships WHERE lo=? AND hi=?",(lo,hi))
+            elif body.action=="block":
+                if not row and not c.execute("SELECT 1 FROM blocks WHERE owner_id=? AND target_id=?",(uid,target)).fetchone():visible(c,uid,target)
+                c.execute("DELETE FROM friendships WHERE lo=? AND hi=?",(lo,hi))
+                c.execute("INSERT OR IGNORE INTO blocks VALUES(?,?,?)",(uid,target,now))
+            else:
+                c.execute("DELETE FROM blocks WHERE owner_id=? AND target_id=?",(uid,target))
+        return dict(status="ok")
+
+    @site.post("/api/community/report",status_code=201)
+    def report(request:Request,body:Report):
+        a=check(request);uid=a["id"];reason=body.reason.strip()
+        if not reason or body.target==uid:raise HTTPException(422,"Valid report required")
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE");visible(c,uid,body.target)
+            now=int(time.time())
+            if c.execute("SELECT count(*) FROM reports WHERE reporter_id=? AND created_at>?",(uid,now-86400)).fetchone()[0]>=5:
+                raise HTTPException(429,"Daily report limit reached")
+            c.execute("INSERT INTO reports(reporter_id,target_id,category,reason,created_at) VALUES(?,?,?,?,?)",(uid,body.target,body.category,reason,now))
+        return dict(status="submitted")
+
+    @site.get("/api/community/leaderboard")
+    def leaderboard(request:Request,source:Literal["live","manual_detail"]="live",scope:Literal["solo","competitive"]="competitive",
+                    n:int=50,metric:Literal["average","checkout"]="average",page:int=Query(1,ge=1,le=100000)):
+        a=require(request)
+        if n not in (50,100,250):raise HTTPException(422,"Ranked windows require 50, 100 or 250 legs")
+        rows=[]
+        with db() as c:
+            c.execute("BEGIN")
+            for r in candidates(c,a["id"],True):
+                s,value,hits=sample(load(c,r["id"],501,"straight","double",source,""),scope,n)
+                if not s["ranked"]:continue
+                if metric=="checkout":
+                    if s["attempts"]<100:continue
+                    value=Fraction(hits,s["attempts"])
+                rows.append(dict(**identity(r),**s,_value=value))
+        rows=rank(rows,True)
+        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,source=source,scope=scope,n=n,metric=metric,verification="self_reported")
+
+    @site.get("/api/community/practice")
+    def practice_board(request:Request,drill:str="P03",attempt:int|None=None,page:int=Query(1,ge=1,le=100000)):
+        a=require(request);rows=[]
+        with db() as c:
+            c.execute("BEGIN")
+            if attempt is not None:
+                r=c.execute("SELECT drill,config_json,version FROM practice_attempts WHERE owner_id=? AND id=?",(a["id"],attempt)).fetchone()
+                if not r:raise HTTPException(404,"Practice attempt not found")
+                drill,config,version=r["drill"],r["config_json"],r["version"]
+            else:
+                from practice import Create,configuration
+                if drill not in CATALOG or drill=="CUSTOM":raise HTTPException(422,"Choose a standard drill or your saved configuration")
+                config=encode(configuration(Create(key="default-config-key",drill=drill)));version=DRILL_VERSION
+            if version!=DRILL_VERSION or drill not in CATALOG:raise HTTPException(422,"Unsupported practice version")
+            conf=json.loads(config);direction="max";label=""
+            for r in candidates(c,a["id"],True):
+                best=None;count=0
+                for p in c.execute("""SELECT state_json FROM practice_attempts WHERE owner_id=? AND drill=? AND version=?
+                   AND config_json=? AND status='completed'""",(r["id"],drill,version,config)):
+                    s=json.loads(p["state_json"])
+                    value,direction,label=rank_value(drill,conf,s)
+                    if s["target_throws"] and s["target_throws"]<100 and drill in ("P03","P04","P05","P09"):
+                        continue
+                    count+=1
+                    if best is None or (value<best if direction=="min" else value>best):best=value
+                if best is not None:rows.append(dict(**identity(r),value=best,attempts=count,_value=best))
+        rows=rank(rows,direction=="max")
+        return dict(items=rows[(page-1)*25:page*25],total=len(rows),page=page,drill=drill,config=conf,version=version,label=label,direction=direction,verification="self_reported")
