@@ -110,7 +110,14 @@ def create_app(db_path=None, base_path=None, secure=None):
                 for sql in COMMUNITY_MIGRATION:
                     c.execute(sql)
                 c.execute("PRAGMA user_version=5")
-            elif version != 5:
+                version=5
+            if version == 5:
+                for table in ("matches","practice_attempts"):
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN dart_type TEXT NOT NULL DEFAULT 'unspecified' CHECK(dart_type IN ('unspecified','bar','metal'))")
+                c.execute("CREATE INDEX match_equipment ON matches(owner_id,dart_type,game_mode,status)")
+                c.execute("CREATE INDEX practice_equipment ON practice_attempts(owner_id,dart_type,drill,version)")
+                c.execute("PRAGMA user_version=6")
+            elif version != 6:
                 raise RuntimeError("Unsupported database schema")
         yield
 
