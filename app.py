@@ -9,6 +9,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 from html import escape
 from pathlib import Path
+from threading import BoundedSemaphore
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from argon2 import PasswordHasher
@@ -16,6 +17,7 @@ from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from live import MIGRATION, install as install_live
 from history import MIGRATION as HISTORY_MIGRATION, install as install_history
 from analytics import install as install_analytics
@@ -24,6 +26,15 @@ from modes import install as install_modes
 from community import MIGRATION as COMMUNITY_MIGRATION, install as install_community
 
 PASSWORDS = PasswordHasher()
+AUTH_SLOTS = BoundedSemaphore(2)
+
+def password_hash(password):
+    with AUTH_SLOTS:
+        return PASSWORDS.hash(password)
+
+def password_verify(encoded, password):
+    with AUTH_SLOTS:
+        return PASSWORDS.verify(encoded, password)
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
 SESSION = "prettydarts_session"
 CSRF = "prettydarts_csrf"
@@ -105,10 +116,13 @@ def create_app(db_path=None, base_path=None, secure=None):
 
     root = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     site = FastAPI(docs_url=None, redoc_url=None, openapi_url=None) if prefix else root
-    site.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+    assets = Path(__file__).parent / "static"
+    versions = {"/static/"+p.name: hashlib.sha256(p.read_bytes()).hexdigest()[:16] for p in assets.iterdir() if p.is_file()}
+    site.mount("/static", StaticFiles(directory=assets), name="static")
+    root.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
     def url(path):
-        return prefix + path
+        return prefix + path + ("?v="+versions[path] if path in versions else "")
 
     def cookie(response, name, value, age):
         response.set_cookie(name, value, max_age=age, path=cookie_path,
@@ -218,7 +232,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         if not re.fullmatch(r"[a-z0-9_]{3,32}", username) or not 1 <= len(display_name) <= 50 or not 12 <= len(password) <= 128:
             raise HTTPException(422, "Username: 3–32 letters/numbers/underscores; password: 12–128 characters; display name required")
         throttle(request, username, "register")
-        encoded = PASSWORDS.hash(password)
+        encoded = password_hash(password)
         try:
             with db() as c:
                 cur = c.execute("INSERT INTO accounts(username,password_hash,display_name,created_at) VALUES(?,?,?,?)",
@@ -238,7 +252,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         with db() as c:
             a = c.execute("SELECT * FROM accounts WHERE username=?", (username,)).fetchone()
         try:
-            valid = PASSWORDS.verify(a["password_hash"] if a else DUMMY_HASH, password)
+            valid = password_verify(a["password_hash"] if a else DUMMY_HASH, password)
         except VerificationError:
             valid = False
         if not a or not valid:
@@ -246,7 +260,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         if PASSWORDS.check_needs_rehash(a["password_hash"]):
             with db() as c:
                 c.execute("UPDATE accounts SET password_hash=? WHERE id=? AND password_hash=?",
-                          (PASSWORDS.hash(password), a["id"], a["password_hash"]))
+                          (password_hash(password), a["id"], a["password_hash"]))
         return login_response(request, a["id"])
 
     @site.post("/logout")
@@ -301,7 +315,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a = session(request)
         if not a:
             return redirect("/login")
-        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
+        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
         return page("Play",f'<p><a class="btn-primary" href="{url("/games")}">Cricket, Count Up &amp; Around the Clock</a></p>'+body,a)
 
     @site.get("/history")
@@ -324,7 +338,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<div id="practice" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
+        body=f'<div id="practice" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
         return page("Practice",body,a)
 
     @site.get("/games")
@@ -332,7 +346,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<p><a href="{url("/play")}">X01 scoring</a></p><div id="games" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
+        body=f'<p><a href="{url("/play")}">X01 scoring</a></p><div id="games" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
         return page("Play",body,a)
 
     @site.get("/more")
@@ -349,7 +363,12 @@ def create_app(db_path=None, base_path=None, secure=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-        response.headers["Cache-Control"] = "no-store"
+        path = request.url.path
+        asset = path[len(prefix):] if prefix and path.startswith(prefix+"/") else path if not prefix else ""
+        if asset in versions and response.status_code in (200, 304, 206):
+            response.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if request.query_params.get("v")==versions[asset] else "public, max-age=0, must-revalidate")
+        else:
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     if prefix:
