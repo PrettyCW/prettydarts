@@ -113,6 +113,7 @@ def test_short_password_registration_and_login(tmp_path):
     with client(path) as c:
         assert login(c,name="shortpass",password="a").status_code==303
         assert c.get(P+"/api/me").json()["username"]=="shortpass"
+    with client(path) as c:
         assert login(c,name="shortpass",password="b").status_code==401
         r=c.post(P+"/register",data={"username":"longpass","display_name":"Long Password","password":"x"*129,"csrf":csrf(c,P+"/register")})
         assert r.status_code==422
