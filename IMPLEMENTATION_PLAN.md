@@ -96,3 +96,6 @@ Deployment 0e6c70db-23c4-443e-ab8e-ad86a09f94c4 at c259bda680dd340627401097a0158
 
 ## Owner addition: Bar Darts and Metal Darts
 Schema v6 migrates existing matches and practice attempts to unspecified. Equipment is recorded for owner per session at creation, selectable in X01, other games, manual history and practice. Equipment filters in X01, game stats and history; practice history and same-type personal records; optional practice leaderboard filter. Combined rankings retained by default. JSON/CSV exports include equipment; existing creation hash compatibility preserved when omitted or unspecified. No scoring rule change, no extra network request. Tests added for filters, persistence, historical exports, legacy migration, practice record separation and browser selectors. Validation pending; production untouched.
+
+## Production backup adaptation
+Native Railway volume backup schedules unavailable on this workspace. Production-only supervisor uses private Railway S3-compatible object storage, existing SQLite online backup and verified download/integrity check. One backup at startup and every 24 hours; retain 14 newest snapshots. No client polling or extra gameplay requests. Production route gated on verified off-volume snapshot; fresh production data, no QA data transfer.
