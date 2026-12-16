@@ -381,7 +381,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a = session(request)
         if not a:
             return redirect("/login")
-        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
+        body = f'<div id="play" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}" data-account="{a["id"]}"><p>Loading scoring…</p></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/play.js")}" defer></script>'
         return page("Play",f'<div class="quick-choices"><a class="selected" href="{url("/play")}">X01</a><a href="{url("/games?game=count_up")}">Count Up</a><a href="{url("/games?game=cricket")}">Cricket</a><a href="{url("/games?game=clock")}">Around the Clock</a><a href="{url("/games?game=cutthroat")}">Cutthroat</a></div>'+body,a)
 
     @site.get("/history")
@@ -393,7 +393,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<div id="stats-hub" data-base="{url("")}" data-account="{a["id"]}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"><p>Loading statistics…</p></div><script src="{url("/static/history.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/stats.js")}" defer></script><script src="{url("/static/hub.js")}" defer></script>'
+        body=f'<div id="stats-hub" data-base="{url("")}" data-account="{a["id"]}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"><p>Loading statistics…</p></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/history.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/stats.js")}" defer></script><script src="{url("/static/hub.js")}" defer></script>'
         return page("Stats",body,a)
 
     @site.get("/practice")
@@ -401,7 +401,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<div id="practice" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
+        body=f'<div id="practice" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/practice.js")}" defer></script>'
         return page("Practice",body,a)
 
     @site.get("/games")
@@ -411,7 +411,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<div class="quick-choices"><a href="{url("/play")}">X01</a><a href="{url("/games?game=count_up")}">Count Up</a><a href="{url("/games?game=cricket")}">Cricket</a><a href="{url("/games?game=clock")}">Around the Clock</a><a href="{url("/games?game=cutthroat")}">Cutthroat</a></div><div id="games" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
+        body=f'<div class="quick-choices"><a href="{url("/play")}">X01</a><a href="{url("/games?game=count_up")}">Count Up</a><a href="{url("/games?game=cricket")}">Cricket</a><a href="{url("/games?game=clock")}">Around the Clock</a><a href="{url("/games?game=cutthroat")}">Cutthroat</a></div><div id="games" data-account="{a["id"]}" data-base="{url("")}" data-csrf="{a["csrf"]}" data-mode="{a["scoring_mode"]}"></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/dartpad.js")}" defer></script><script src="{url("/static/render.js")}" defer></script><script src="{url("/static/setup.js")}" defer></script><script src="{url("/static/games.js")}" defer></script>'
         return page("Play",body,a)
 
     @site.get("/more")
@@ -419,7 +419,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/community.js")}" defer></script>'
+        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/community.js")}" defer></script>'
         return page("More",body,a)
 
     @root.middleware("http")

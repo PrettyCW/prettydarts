@@ -639,7 +639,32 @@ def stream_report(records,period="last",unit="match",n=20,lo=None,hi=None,prev_l
         result_data["dart_comparison"]=dart_comparison(observed)
     return result_data
 
+def board_counts(c,owner,category,dart_type):
+    """Owner's recorded individual darts per segment, matches and practice."""
+    counts=Counter()
+    args=[owner,dart_type,dart_type]
+    if category!="practice":
+        where={"all":"1","x01":"m.game_mode GLOB '[0-9]*'"}.get(category,"m.game_mode=?")
+        for segment,n in c.execute(f"""SELECT j.value,count(*) FROM matches m JOIN visits v ON v.match_id=m.id,
+          json_each(v.result_json,'$.visit.darts') j WHERE m.owner_id=? AND (?='all' OR m.dart_type=?)
+          AND v.player=0 AND v.undone_at IS NULL AND j.type='text' AND {where} GROUP BY j.value""",
+          args+([category] if where=="m.game_mode=?" else [])):
+            counts[segment]+=n
+    if category in ("all","practice","count_up"):
+        where="p.drill='P02'" if category=="count_up" else "1"
+        for segment,n in c.execute(f"""SELECT j.value,count(*) FROM practice_attempts p JOIN practice_events e ON e.attempt_id=p.id,
+          json_each(e.observation_json,'$.darts') j WHERE p.owner_id=? AND (?='all' OR p.dart_type=?)
+          AND e.undone_at IS NULL AND j.type='text' AND {where} GROUP BY j.value""",args):
+            counts[segment]+=n
+    return dict(darts=sum(counts.values()),segments=[dict(segment=s,hits=n) for s,n in counts.most_common()])
+
 def install(site,db,require):
+    @site.get("/api/board")
+    def board(request:Request,category:Literal["all","x01","count_up","cricket","cutthroat","clock","practice"]="all",
+              dart_type:Literal["all","unspecified","bar","metal"]="all"):
+        a=require(request)
+        with db() as c:
+            return board_counts(c,a["id"],category,dart_type)
     @site.get("/api/stats")
     def stats(request:Request,start:int=Query(501,ge=2,le=10001),
               in_rule:Literal["straight","double"]="straight",out_rule:Literal["straight","double","master"]="double",

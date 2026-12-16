@@ -77,6 +77,11 @@ function drawPractice(out,d){
  window.PrettyCharts.line(node,d.trend,[["individual","Session"],["rolling","Rolling "+(d.window||20)]],{title:metric,unit:"practice",timezone:root.dataset.timezone,suffix:pct?"%":"",ceiling:pct?100:null,coverage:[["sessions","Rolling sessions"],["darts","Rolling darts"],["exact_darts","Recorded individual darts"],["target_throws","Known target throws"],["attempts","Checkout attempts"]]});
 }
 function modeReport(d){return compare(label(categories,d.game)+" · Matches",[["Sessions","matches"],...(d.game==="count_up"?[["3-dart average","average"],["Best score","best_score"],["Points","points"]]:d.game==="clock"?[["Target hit %","target_pct"],["Fewest darts","best_clock_darts"]]:[["Marks / 3 darts","marks_per_round"],["Raw marks / 3 darts","raw_marks_per_round"],["Points","points"]]),["Darts","darts"],["Visits","visits"],["Exact individual darts","exact_darts"],["Competitive wins","wins"],["Win %","win_pct"],["Draws","draws"],["Losses","losses"]],d)}
+async function drawBoard(out,current){
+ const d=await get("/api/board",{category:game,dart_type:dartType});if(current!==seq)return;
+ out.insertAdjacentHTML("afterbegin",panel("Dartboard · career",'<div id="hub-board"></div>'));
+ window.PrettyCharts.heatmap(out.querySelector("#hub-board"),d.segments,d.darts);
+}
 async function render(){
  if(tab==="graphs"&&game==="all")game="x01";
  const current=++seq;goalContext=null;save();
@@ -110,7 +115,7 @@ async function render(){
         const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n,career:period==="career"});if(current!==seq)return;practiceData=p;h+=practiceReport(p);if(tab==="graphs")h+='<p class="muted">Count Up match statistics remain separate in Overview.</p>';
       }
     }
-    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');if(game==="all")h+='<div class="quick-choices"><a class="btn-link" href="'+esc(base)+'/more?tab=players">Find players</a><a class="btn-link" href="'+esc(base)+'/more?tab=linked">Invitations and linked matches</a></div>';out.innerHTML=game==="all"?recent+h:h+recent;if(practiceData)drawPractice(out,practiceData);
+    const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');if(game==="all")h+='<div class="quick-choices"><a class="btn-link" href="'+esc(base)+'/more?tab=players">Find players</a><a class="btn-link" href="'+esc(base)+'/more?tab=linked">Invitations and linked matches</a></div>';out.innerHTML=(game==="all"?recent+h:h+recent);if(practiceData)drawPractice(out,practiceData);await drawBoard(out,current);
  }catch(e){if(current===seq)out.textContent=e.message}
 }
 root.addEventListener("submit",e=>{if(e.target.id!=="practice-goal")return;e.preventDefault();const value=Number(new FormData(e.target).get("target"));if(Number.isFinite(value)&&e.target.checkValidity())updateGoal(value)});

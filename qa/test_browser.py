@@ -59,9 +59,9 @@ def test_real_browser_release(tmp_path,viewport):
             expect(page.get_by_text("X01 · straight in / double out · Metal Darts",exact=True)).to_be_visible()
             expect(page.locator(".remaining")).to_have_text("501")
             no_overflow(page)
-            assert page.locator(".dart-grid button").first.bounding_box()["height"]>=44
-            click(page,"mult","T");click(page,"dart","T20")
-            click(page,"mult","T");click(page,"dart","T20");click(page,"dart","S20")
+            assert page.locator(".dart-input").bounding_box()["width"]>=300
+            click(page,"dart","T20")
+            click(page,"dart","T20");click(page,"dart","S20")
             click(page,"next")
             expect(page.locator(".remaining")).to_have_text("361")
             click(page,"mode","total")
@@ -105,7 +105,7 @@ def test_real_browser_release(tmp_path,viewport):
             page.locator('[name=repeats]').fill("1")
             page.locator('[name=dart_limit]').fill("1")
             page.locator("#practice-start button").click()
-            click(page,"mult","T");click(page,"dart","T20")
+            click(page,"dart","T20")
             expect(page.get_by_role("heading",name="Practice complete")).to_be_visible()
             page.goto(base+"/games?game=count_up")
             page.locator("#game-create [name=rounds]").fill("1")
@@ -154,13 +154,13 @@ def test_practice_local_batch_and_no_idle_requests(tmp_path):
             page.locator("#practice-start button").click()
             expect(page.locator(".remaining")).to_have_text("T20")
             expect(page.locator("#practice-records")).not_to_have_text("Loading…")
-            page.evaluate("window.padNode=document.querySelector('.dart-grid button')")
+            page.evaluate("window.padNode=document.querySelector('.dart-input [data-action]')")
             baseline=len(requests)
-            click(page,"mult","T");click(page,"dart","T20")
+            click(page,"dart","T20")
             expect(page.locator(".remaining")).to_have_text("D20")
-            click(page,"mult","D");click(page,"dart","D20")
+            click(page,"dart","D20")
             expect(page.locator(".remaining")).to_have_text("BULL")
-            assert page.evaluate("window.padNode===document.querySelector('.dart-grid button')")
+            assert page.evaluate("window.padNode===document.querySelector('.dart-input [data-action]')")
             assert len(requests)==baseline
             # Draft survives reloading the same browser tab without sending scores.
             page.reload()
@@ -176,8 +176,8 @@ def test_practice_local_batch_and_no_idle_requests(tmp_path):
             before=len(requests)
             page.wait_for_timeout(1500)
             assert len(requests)==before
-            click(page,"mult","T");click(page,"dart","T20")
-            click(page,"mult","D");click(page,"dart","D20");click(page,"dart","BULL")
+            click(page,"dart","T20")
+            click(page,"dart","D20");click(page,"dart","BULL")
             expect(page.get_by_role("heading",name="Practice complete")).to_be_visible()
             assert sum(method=="POST" and url.endswith("/batch") for method,url in requests)==2
             assert not errors,errors
@@ -214,9 +214,8 @@ def test_slow_network_local_scoring_feedback(tmp_path):
             samples=[]
             for ring,dart,wanted in [("T","T20","D20"),("D","D20","BULL")]:
                 elapsed=page.evaluate("""async ([ring,dart,wanted])=>{
-                    document.querySelector('[data-action=mult][data-value='+ring+']').click();
                     const t=performance.now();
-                    document.querySelector('[data-action=dart][data-value='+dart+']').click();
+                    document.querySelector('[data-action=dart][data-value='+dart+']').dispatchEvent(new MouseEvent('click',{bubbles:true}));
                     if(document.querySelector('.remaining').textContent.trim()!==wanted)throw Error('missing local target preview');
                     await new Promise(resolve=>requestAnimationFrame(resolve));
                     return performance.now()-t;

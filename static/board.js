@@ -1,0 +1,20 @@
+"use strict";
+// The one dartboard: used for scoring input and for every heatmap.
+(()=>{
+const numbers=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+const point=(r,i)=>{const a=i*Math.PI/10;return [+(160+r*Math.sin(a)).toFixed(3),+(160-r*Math.cos(a)).toFixed(3)].join(" ")};
+const path=(i,inner,outer)=>'<path d="M '+point(outer,i-.5)+" A "+outer+" "+outer+" 0 0 1 "+point(outer,i+.5)+" L "+point(inner,i+.5)+" A "+inner+" "+inner+" 0 0 0 "+point(inner,i-.5)+' Z"/>';
+// attrs(segmentId, part) returns the attributes for one clickable region.
+window.PrettyBoard={numbers,svg(attrs,label,cls=""){
+ let svg='<svg class="dartboard '+cls+'" viewBox="0 0 320 320" role="group" aria-label="'+label+'">';
+ numbers.forEach((n,i)=>{
+  svg+='<g '+attrs("D"+n,0)+'>'+path(i,122,140)+'</g>';
+  svg+='<g '+attrs("T"+n,0)+'>'+path(i,70,88)+'</g>';
+  if(cls){svg+='<g '+attrs("S"+n,0)+'>'+path(i,88,122)+'</g><g '+attrs("S"+n,1)+'>'+path(i,30,70)+'</g>'}
+  else svg+='<g '+attrs("S"+n,0)+'>'+path(i,30,70)+path(i,88,122)+'</g>';
+  const [x,y]=point(151,i).split(" ");
+  svg+='<text x="'+x+'" y="'+y+'" text-anchor="middle" dominant-baseline="central">'+n+'</text>';
+ });
+ return svg+'<circle '+attrs("25",0)+' cx="160" cy="160" r="30"/><circle '+attrs("BULL",0)+' cx="160" cy="160" r="14"/></svg>';
+}};
+})();
