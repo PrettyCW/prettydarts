@@ -59,7 +59,7 @@ function renderImprovement(d){
  k.label,value(k.current,k)+" · "+k.current_n+" "+k.sample_label,
  value(k.previous,k)+" · "+k.previous_n+" "+k.sample_label,
  signed(k.change,k.unit==="pp"?" pp":""),status[k.status]
- ]))+'<p class="muted">Lower spread means more consistent full turns, not necessarily better scoring. Unknown values or missing comparison windows remain —. Solo and competitive samples follow the selected opponent filter.</p>');
+ ]))+'<p class="muted">A lower spread means steadier scoring. — means not enough data.</p>');
  const cur=b.current,prev=b.previous;
  const counts=sample=>new Map(sample.segments.map(s=>[s.segment,s.hits]));
  const x=counts(cur),y=counts(prev),keys=[...new Set([...x.keys(),...y.keys()])].sort((a,b)=>(x.get(b)||0)-(x.get(a)||0)||a.localeCompare(b));
@@ -90,15 +90,15 @@ function renderCheckout(d){
   ["Finishes",c.finishes,c.known_segments+" confirmed segments"],
   ["Double finishes",c.double_finishes,"Includes inner bull; not accuracy"],
   ["Double target accuracy",null,"No declared per-dart X01 targets"]
- ])+'<p class="muted">Selected and preceding windows share the X01 rules, source and equipment filters. All darts combines equipment. Confirmed finishing segments from exact or total entry are counted; successful hits never imply intended targets.</p>');
+ ])+'<p class="muted">Compares your recent games with the ones before.</p>');
  h+=panel("Finishing segment frequency",'<p class="muted">'+c.known_segments+'/'+c.finishes+' selected and '+p.known_segments+'/'+p.finishes+' preceding finishes have a known segment. Share uses known finishing segments, not throws at a double.</p>'+
  table(["Segment","Selected finishes / share","Previous finishes / share"],c.segments.map(s=>{const q=priorSegments.get(s.segment);return [s.segment,s.finishes+" / "+pct(s.share),(q?q.finishes:0)+" / "+pct(q?q.share:p.known_segments?0:null)]}))+
- '<p class="muted">Double-specific attempt denominators are not recorded. Actual double accuracy is —.</p>');
- h+=panel("Checkout efficiency by remaining score",'<p class="muted">Legal checkout at the start of a turn; misses and busts remain eligible. Declared-attempt rates use only turns with explicitly supplied attempt counts. Scores are never reconstructed.</p>'+
+ '<p class="muted">Which segment you finished on. It can’t show how often you miss a double.</p>');
+ h+=panel("Checkout efficiency by remaining score",'<p class="muted">How often you finish from each score.</p>'+
  (keys.length?table(["Remaining","Selected turns","Previous turns","Selected attempts","Previous attempts","Declared turns (now / prior)"],keys.map(k=>{
  const s=scores.get(k),q=priorScores.get(k);return [k,visitRate(s),visitRate(q),attemptRate(s),attemptRate(q),(s?s.declared_visits:0)+" / "+(q?q.declared_visits:0)];
  })):'<p class="muted">No eligible checkout turns in these windows.</p>'));
- h+=panel("Checkout personal records",'<p class="muted">Career within these filters; earliest recorded result wins a tie. Shortest refers to finishing turn, not the entire leg.</p>'+
+ h+=panel("Checkout personal records",'<p class="muted">Your best finishes.</p>'+
  table(["Record","Score","Segment","Darts","Date","Source","Equipment"],[["Highest checkout",...record(l.highest)],["Fewest darts in checkout",...record(l.shortest)]]));
  h+=panel("Recent checkout history",'<p class="muted">Latest '+c.recent.length+' of '+c.finishes+' selected finishes · dates use account timezone. Full match details remain in Stats → History.</p>'+
  (c.recent.length?table(["Date","Score","Segment","Darts","Attempts","Entry","Equipment"],c.recent.map(r=>[date(r),r.score,r.segment||"—",fmt(r.darts),fmt(r.attempts),r.granularity,dartLabel(r.dart_type)])):'<p class="muted">No recorded finishes.</p>'));
@@ -110,8 +110,8 @@ function renderPracticeInsights(d){
  const sample={average:"known darts",checkout_pct:"declared attempts",checkout_visit_pct:"eligible turns",target_accuracy:"known target darts",consistency:"full turns"};
  const names={P02:"Count Up",P14:"Random Checkouts",P09:"100 Doubles",P24:"500 Darts"};
  const scope=d.filters.dart_type;
- return panel("Practice recommendations",'<p class="muted">Based on your selected and preceding compatible X01 windows. No universal skill rating; practice results stay separate.</p>'+
- (rows.length?rows.map(r=>'<div class="match-row"><div><strong>'+esc(r.category)+' · '+esc(names[r.drill])+'</strong><p>'+esc(r.reason)+'</p><div class="muted">'+esc(r.label)+': '+fmt(r.value)+' ('+r.sample+' '+esc(sample[r.metric])+') · Previous '+fmt(r.previous)+' ('+r.previous_sample+')</div></div><a href="'+esc(base)+'/stats?game=practice&amp;drill='+esc(r.drill)+'&amp;dart_type='+esc(scope)+'">Drill stats</a></div>').join(""):'<p class="muted">No observed detailed X01 results in this window. Play a match or choose a practice drill to establish a baseline.</p>'));
+ return panel("Practice recommendations",'<p class="muted">Drills picked from your recent X01 games.</p>'+
+ (rows.length?rows.map(r=>'<div class="match-row"><div><strong>'+esc(r.category)+' · '+esc(names[r.drill])+'</strong><p>'+esc(r.reason)+'</p><div class="muted">'+esc(r.label)+': '+fmt(r.value)+' ('+r.sample+' '+esc(sample[r.metric])+') · Previous '+fmt(r.previous)+' ('+r.previous_sample+')</div></div><a href="'+esc(base)+'/stats?game=practice&amp;drill='+esc(r.drill)+'&amp;dart_type='+esc(scope)+'">Drill stats</a></div>').join(""):'<p class="muted">Play a few X01 games to get suggestions.</p>'));
 }
 function renderGraphs(d){
  const c=d.current,unit=d.unit==="leg"?"legs":"matches";
@@ -132,15 +132,15 @@ function renderGraphs(d){
    h+=graphPanel("Three-dart average",[["average","Individual"],["rolling10","Last 10"],["rolling20","Last 20"],["rolling50","Last 50"],["career","Career"]],{coverage:[["known_darts","Known darts in selected rolling window"]]});
    h+=graphPanel("Early and scoring-phase averages · rolling "+d.window,[["first9","First 9"],["scoring","Scoring phase"]],{coverage:[["first9_legs","First-nine eligible legs"],["scoring_darts","Scoring-phase known darts"]]});
  }else if(chartGroup==="scoring"){
-   h+=panel("Scoring distribution",'<p class="muted">Credited points per turn in the selected period; busts count as zero.</p><div id="distribution-chart"></div>');
+   h+=panel("Scoring distribution",'<p class="muted">Points per turn. A bust counts as zero.</p><div id="distribution-chart"></div>');
    h+=graphPanel("Scoring frequency · rolling "+d.window,[["rate100","100+"],["rate140","140+"],["rate180","180"]],{suffix:"%",ceiling:100,coverage:[["visits","Recorded turns"]]});
    h+=graphPanel("Bust rate · rolling "+d.window,[["bust_rate","Bust rate"]],{suffix:"%",ceiling:100,coverage:[["visits","Recorded turns"]]});
-   h+=graphPanel("Scoring consistency · rolling "+d.window,[["consistency","Turn score spread"]],{coverage:[["full_visits","Three-dart turns"]]})+'<p class="muted">Lower standard deviation means more consistent credited scores, not necessarily higher scores.</p>';
+   h+=graphPanel("Scoring consistency · rolling "+d.window,[["consistency","Turn score spread"]],{coverage:[["full_visits","Three-dart turns"]]})+'<p class="muted">Lower means steadier scoring.</p>';
  }else if(chartGroup==="finishing"){
    h+=graphPanel("Checkout success · rolling "+d.window,[["checkout_pct","Declared attempts"],["checkout_visit_pct","Eligible turns"]],{suffix:"%",ceiling:100,coverage:[["checkout_attempts","Declared attempts"],["checkout_eligible_visits","Eligible turns"]]});
-   h+='<p class="muted">Declared attempts and legal starting-turn opportunities have different denominators. Missing attempts remain unknown.</p>';
+   h+='<p class="muted">One line counts darts you marked as checkout attempts. The other counts turns where you could finish.</p>';
    h+=graphPanel("Darts per winning leg · rolling "+d.window,[["darts_per_win","Darts per win"]],{coverage:[["winning_legs","Wins with known dart counts"]]});
-   h+=panel("Checkout length",'<div id="finish-chart"></div><p class="muted">Known dart counts only. Other checkouts are excluded from these bars.</p>');
+   h+=panel("Checkout length",'<div id="finish-chart"></div><p class="muted">Only finishes where the number of darts is known.</p>');
    h+=renderCheckout(d);
  }else if(chartGroup==="dartboard"){
    h+=panel("Dartboard frequency",'<div id="dartboard-frequency"></div>');
@@ -178,13 +178,13 @@ h+=panel("Performance trend",graph(d.trend)+'<p class="muted">Showing '+d.trend.
 h+=selection.recent||"";
 const top=h;h=tiles([["Average change",d.average_change,"vs the window before"],["Points per dart",c.ppd],["Highest checkout",c.highest_checkout,c.checkout_count+" finishes"],["Darts per winning leg",c.darts_per_win,c.winning_legs+" wins counted"]]);
 h+='<div class="quick-choices" role="group" aria-label="Detailed statistics"><button type="button" data-x01-graph="averages">Graphs</button><button type="button" data-x01-graph="finishing">Checkout analysis</button><button type="button" data-x01-graph="improvement">Improvement</button></div>';
-h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"],Object.entries(d.records).map(([k,r])=>[k.replaceAll("_"," "),fmt(r.value),"#"+r.match_id,r.source+" · "+new Intl.DateTimeFormat(undefined,{timeZone:d.filters.timezone,dateStyle:"medium"}).format(new Date(r.played_at*1000))]))+'<p class="muted">Best match average requires at least three completed legs and complete dart counts.</p>');
-h+=detailPanel("Period comparison",table(["Metric","Selected","Previous","Lifetime"],[["3-dart average",fmt(c.average),fmt(p.average),fmt(l.average)],["PPD",fmt(c.ppd),fmt(p.ppd),fmt(l.ppd)],["First 3",fmt(c.prefix["3"].average),fmt(p.prefix["3"].average),fmt(l.prefix["3"].average)],["First 9",fmt(c.prefix["9"].average),fmt(p.prefix["9"].average),fmt(l.prefix["9"].average)],["First 12",fmt(c.prefix["12"].average),fmt(p.prefix["12"].average),fmt(l.prefix["12"].average)],["Scoring-phase average",fmt(c.scoring_average),fmt(p.scoring_average),fmt(l.scoring_average)],["Legs",c.legs,p.legs,l.legs],["Turns with known counts",c.known_visits+" / "+c.visits,p.known_visits+" / "+p.visits,l.known_visits+" / "+l.visits],["Exact individual darts",c.exact_darts,p.exact_darts,l.exact_darts]]));
+h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"],Object.entries(d.records).map(([k,r])=>[k.replaceAll("_"," "),fmt(r.value),"#"+r.match_id,r.source+" · "+new Intl.DateTimeFormat(undefined,{timeZone:d.filters.timezone,dateStyle:"medium"}).format(new Date(r.played_at*1000))]))+'<p class="muted">Best match average needs at least three finished legs.</p>');
+h+=detailPanel("Period comparison",table(["Metric","Selected","Previous","Lifetime"],[["3-dart average",fmt(c.average),fmt(p.average),fmt(l.average)],["Points per dart",fmt(c.ppd),fmt(p.ppd),fmt(l.ppd)],["First 3",fmt(c.prefix["3"].average),fmt(p.prefix["3"].average),fmt(l.prefix["3"].average)],["First 9",fmt(c.prefix["9"].average),fmt(p.prefix["9"].average),fmt(l.prefix["9"].average)],["First 12",fmt(c.prefix["12"].average),fmt(p.prefix["12"].average),fmt(l.prefix["12"].average)],["Average before checkout range",fmt(c.scoring_average),fmt(p.scoring_average),fmt(l.scoring_average)],["Legs",c.legs,p.legs,l.legs],["Turns with known counts",c.known_visits+" / "+c.visits,p.known_visits+" / "+p.visits,l.known_visits+" / "+l.visits],["Exact individual darts",c.exact_darts,p.exact_darts,l.exact_darts]]));
 h+=detailPanel("Scoring distribution",table(["Score","Turns"],c.distribution.map(x=>[x.label,x.count]))+table(["Threshold (cumulative)","Count","Per 100 turns"],Object.entries(c.thresholds).map(([k,v])=>[k==="180"?k:k+"+",v.count,fmt(v.per100)]))+'<p>Bust rate: '+fmt(c.bust_rate,"%")+' · Full-turn spread: '+fmt(c.consistency)+' ('+c.consistency_visits+' turns)</p>');
 h+=detailPanel("Finishing",table(["Metric","Value"],[["Checkout % (declared attempts)",fmt(c.checkout_pct,"%")],["Turns with declared attempt counts",c.attempt_known_visits],["Checkout turn % (finish was possible)",fmt(c.checkout_visit_pct,"%")],["Eligible starting turns",c.checkout_eligible_visits],["Highest / average checkout",fmt(c.highest_checkout)+" / "+fmt(c.average_checkout)],["100+ checkouts",c.checkouts_100],...Object.entries(c.finish_counts).map(([k,v])=>[k+"-dart finishes",v])]));
-h+=detailPanel("Individual dart observations",'<p class="muted">Known segments only, including misses. Intended-target accuracy is unavailable until targets are recorded.</p>'+table(["Segment","Hits","Frequency"],c.segments.map(x=>[x.segment,x.hits,fmt(x.pct,"%")]))+table(["Position","Throws","Non-miss %","Raw points/dart"],c.positions.map((x,i)=>[i+1,x.throws,fmt(x.hit_pct,"%"),fmt(x.raw_ppd)])));
-h+=detailPanel("Competitive results",'<p class="muted">Solo games excluded. Match/set results and win streaks are unavailable in leg-only windows.</p>'+table(["Metric","Value"],[["Match wins",d.unit==="leg"?"—":c.match_wins+" / "+c.competitive_matches],["Match win %",fmt(c.match_win_pct,"%")],["Leg wins",c.leg_wins+" / "+c.competitive_legs],["Leg win %",fmt(c.leg_win_pct,"%")],["Leg differential",c.leg_differential],["Set win %",fmt(c.set_win_pct,"%")],["Starting leg win %",fmt(c.starter_win_pct,"%")],["Non-starting leg win %",fmt(c.nonstarter_win_pct,"%")],["Longest match win streak",d.unit==="leg"?"—":c.best_win_streak]]));
-h+=detailPanel("Summary-only records",'<p class="muted">Separate from detailed metrics. Rolling summary windows are independent; no inferred turns, legs or dart segments.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
+h+=detailPanel("Individual dart observations",'<p class="muted">Every dart recorded one by one, misses included.</p>'+table(["Segment","Hits","Frequency"],c.segments.map(x=>[x.segment,x.hits,fmt(x.pct,"%")]))+table(["Position","Throws","Non-miss %","Raw points/dart"],c.positions.map((x,i)=>[i+1,x.throws,fmt(x.hit_pct,"%"),fmt(x.raw_ppd)])));
+h+=detailPanel("Competitive results",'<p class="muted">Games against other players only.</p>'+table(["Metric","Value"],[["Match wins",d.unit==="leg"?"—":c.match_wins+" / "+c.competitive_matches],["Match win %",fmt(c.match_win_pct,"%")],["Leg wins",c.leg_wins+" / "+c.competitive_legs],["Leg win %",fmt(c.leg_win_pct,"%")],["Leg differential",c.leg_differential],["Set win %",fmt(c.set_win_pct,"%")],["Starting leg win %",fmt(c.starter_win_pct,"%")],["Non-starting leg win %",fmt(c.nonstarter_win_pct,"%")],["Longest match win streak",d.unit==="leg"?"—":c.best_win_streak]]));
+h+=detailPanel("Games added as totals",'<p class="muted">Games added by hand as totals only.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
 h+=renderPracticeInsights(d);
 h=top+'<details class="panel setup advanced more-stats"><summary>More stats</summary>'+h+'</details>';
 out.innerHTML=h;const hb=out.querySelector("#x01-board");fetch(base+"/api/board?"+new URLSearchParams({category:"x01",dart_type:filters.dart_type})).then(r=>r.json()).then(b=>{if(!hb.isConnected)return;window.PrettyCharts.heatmap(hb,b.segments,b.darts);window.PrettyCollapse(hb)});out.querySelectorAll("[data-x01-graph]").forEach(b=>b.addEventListener("click",()=>selection.openGraphs?.(b.dataset.x01Graph)))}
