@@ -22,8 +22,9 @@ function catalogOnce(){if(!catalogPromise)catalogPromise=get("/api/practice/cata
 const panel=(title,body)=>'<section class="panel setup"><h2>'+esc(title)+'</h2>'+body+'</section>';
 const buttons=(group,items,current)=>'<div class="quick-choices" role="group" aria-label="'+esc(group)+'">'+items.map(([v,l])=>'<button type="button" data-group="'+group+'" data-value="'+esc(v)+'" aria-pressed="'+(v===current)+'" class="'+(v===current?"selected":"")+'">'+esc(l)+'</button>').join("")+'</div>';
 const tiles=values=>'<div class="stat-grid">'+values.map(([k,v])=>'<div class="panel stat-tile"><div class="eyebrow">'+esc(k)+'</div><div class="stat-value">'+fmt(v)+'</div></div>').join("")+'</div>';
-const date=t=>new Intl.DateTimeFormat(undefined,{timeZone:root.dataset.timezone,dateStyle:"medium",timeStyle:"short"}).format(new Date(t*1000));
-const rows=items=>items.length?items.map(m=>'<div class="match-row activity-row"><div><strong>'+esc(m.name)+'</strong><div class="muted">'+esc((m.kind==="practice"?"Practice":"Match")+" · "+m.status+" · "+label(equipment,m.dart_type)+" · "+date(m.played_at))+'</div>'+(m.kind==="practice"?'<div>'+esc(m.record_label)+': '+fmt(m.record_value)+'</div>':m.points!=null?'<div>'+fmt(m.points)+' points</div>':"")+'</div><button type="button" data-view="'+m.id+'" data-kind="'+m.kind+'">View</button></div>').join(""):'<p class="muted">No recorded sessions yet.</p>';
+const zone=root.dataset.timezone==="UTC"?Intl.DateTimeFormat().resolvedOptions().timeZone:root.dataset.timezone;
+const date=t=>new Intl.DateTimeFormat(undefined,{timeZone:zone,dateStyle:"medium",timeStyle:"short"}).format(new Date(t*1000));
+const rows=items=>items.length?items.map(m=>window.PrettyRow(m,date,k=>label(equipment,k),'data-view="'+m.id+'" data-kind="'+m.kind+'"')).join(""):'<p class="muted">No recorded sessions yet.</p>';
 function save(){try{localStorage.setItem("prettydarts-stats-"+account,JSON.stringify({period,dartType}))}catch(_){}}
 async function get(path,params={}){const r=await fetch(base+path+"?"+new URLSearchParams(params));const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Request rejected");return d}
 function compare(title,values,report,compact=false){const cols=["current","previous","lifetime"];const metrics=values.filter(([_,k])=>cols.some(c=>report[c]?.[k]!=null));const heading=compact?"Practice period comparison":"Period comparison";return (compact?"":panel(title,tiles(metrics.slice(0,4).map(([name,k])=>[name,(period==="career"?report.lifetime:report.current)[k]])))+'<details class="advanced"><summary>'+heading+'</summary><div class="table-scroll"><table><thead><tr><th>Metric</th><th>Recent window</th><th>Previous window</th><th>Career</th></tr></thead><tbody>'+metrics.map(([name,k])=>'<tr><td>'+esc(name)+'</td>'+cols.map(c=>'<td>'+fmt(report[c]?.[k])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div></details>')}
@@ -74,9 +75,23 @@ function practiceReport(d,chooser=""){
 function drawPractice(out,d){
  const node=out.querySelector("#practice-trend");if(!node)return;
  const metric=practiceMetrics[d.metric]||"Practice performance",pct=d.metric==="target_pct"||d.metric==="success_pct";
- window.PrettyCharts.line(node,d.trend,[["individual","Session"],["rolling","Rolling "+(d.window||20)]],{title:metric,unit:"practice",timezone:root.dataset.timezone,suffix:pct?"%":"",ceiling:pct?100:null,coverage:[["sessions","Rolling sessions"],["darts","Rolling darts"],["exact_darts","Recorded individual darts"],["target_throws","Known target throws"],["attempts","Checkout attempts"]]});
+ window.PrettyCharts.line(node,d.trend,[["individual","Session"],["rolling","Rolling "+(d.window||20)]],{title:metric,unit:"practice",timezone:zone,suffix:pct?"%":"",ceiling:pct?100:null,coverage:[["sessions","Rolling sessions"],["darts","Rolling darts"],["exact_darts","Recorded individual darts"],["target_throws","Known target throws"],["attempts","Checkout attempts"]]});
 }
 function modeReport(d){return compare(label(categories,d.game)+" · Matches",[["Sessions","matches"],...(d.game==="count_up"?[["3-dart average","average"],["Best score","best_score"],["Points","points"]]:d.game==="clock"?[["Target hit %","target_pct"],["Fewest darts","best_clock_darts"]]:[["Marks / 3 darts","marks_per_round"],["Raw marks / 3 darts","raw_marks_per_round"],["Points","points"]]),["Darts","darts"],["Visits","visits"],["Exact individual darts","exact_darts"],["Competitive wins","wins"],["Win %","win_pct"],["Draws","draws"],["Losses","losses"]],d)}
+async function countUp(out,current){
+ const d=await get("/api/count-up",{dart_type:dartType});if(current!==seq)return;
+ const all=d.games,shown=period==="career"?all:all.slice(-period);
+ const darts=shown.reduce((n,g)=>n+g.darts,0),points=shown.reduce((n,g)=>n+g.score,0);
+ const full=all.filter(g=>g.rounds===10);
+ let running=[];
+ const trend=all.map(g=>{running.push(g);running=running.slice(-10);const n=running.reduce((a,x)=>a+x.darts,0);return {id:g.id,played_at:g.played_at,individual:g.darts?Math.round(g.score*300/g.darts)/100:null,rolling:n?Math.round(running.reduce((a,x)=>a+x.score,0)*300/n)/100:null}}).slice(-50);
+ out.innerHTML=panel("Count Up",all.length?tiles([["Games",shown.length],["3-dart average",darts?points*3/darts:null],["Best 10-round score",full.length?Math.max(...full.map(g=>g.score)):null],["Last score",all[all.length-1].score]]):'<p class="muted">No finished Count Up games yet.</p><p><a class="btn-link" href="'+esc(base)+'/games?game=count_up">Play Count Up</a></p>')+
+  (all.length?panel("Dartboard · career",'<div id="hub-board"></div>')+panel("3-dart average by game",'<div id="count-up-trend" class="analytics-chart"></div>')+panel("Recent games",rows([...all].reverse().slice(0,10).map(g=>({kind:g.kind,id:g.id,name:"Count Up",played_at:g.played_at,status:"completed",dart_type:g.dart_type,points:g.score,record_value:g.score})))+'<button type="button" data-group="view" data-value="history">All history</button>'):"");
+ if(!all.length)return;
+ window.PrettyCharts.line(out.querySelector("#count-up-trend"),trend,[["individual","Game"],["rolling","Last 10 games"]],{title:"3-dart average",unit:"game",timezone:zone});
+ const b=await get("/api/board",{category:"count_up",dart_type:dartType});if(current!==seq)return;
+ window.PrettyCharts.heatmap(out.querySelector("#hub-board"),b.segments,b.darts);
+}
 async function drawBoard(out,current){
  const d=await get("/api/board",{category:game,dart_type:dartType});if(current!==seq)return;
  out.insertAdjacentHTML("afterbegin",panel("Dartboard · career",'<div id="hub-board"></div>'));
@@ -85,12 +100,13 @@ async function drawBoard(out,current){
 async function render(){
  if(tab==="graphs"&&game==="all")game="x01";
  const current=++seq;goalContext=null;save();
- root.innerHTML=buttons("view",[["overview","Overview"],["graphs","Graphs"],["history","History"]],tab)+buttons("game",categories,game)+(tab!=="history"&&game!=="all"?buttons("period",[[10,"Last 10"],[20,"Last 20"],[50,"Last 50"],["career","Career"]],game==="x01"?x01Period():period):"")+((game==="x01"&&tab!=="history")?"":'<details class="panel setup advanced hub-filters"><summary>Filters · '+esc(label(equipment,dartType))+'</summary>'+buttons("equipment",equipment,dartType)+(game==="count_up"&&tab==="overview"?'<label>Match rounds<input id="hub-rounds" type="number" min="1" max="99" value="'+rounds+'"></label><button type="button" data-apply>Apply</button>':game==="clock"?'<label>Required ring<select id="hub-ring">'+[["any","Any"],["S","Single"],["D","Double"],["T","Triple"]].map(([v,l])=>'<option value="'+v+'" '+(v===ring?"selected":"")+'>'+l+'</option>').join("")+'</select></label><button type="button" data-apply>Apply</button>':"")+'</details>')+'<div id="hub-content" aria-live="polite"><p>Loading…</p></div>';
+ root.innerHTML=buttons("view",[["overview","Overview"],["graphs","Graphs"],["history","History"]],tab)+buttons("game",categories,game)+(tab!=="history"&&game!=="all"?buttons("period",[[10,"Last 10"],[20,"Last 20"],[50,"Last 50"],["career","Career"]],game==="x01"?x01Period():period):"")+((game==="x01"&&tab!=="history")?"":'<details class="panel setup advanced hub-filters"><summary>Filters · '+esc(label(equipment,dartType))+'</summary>'+buttons("equipment",equipment,dartType)+(game==="clock"?'<label>Required ring<select id="hub-ring">'+[["any","Any"],["S","Single"],["D","Double"],["T","Triple"]].map(([v,l])=>'<option value="'+v+'" '+(v===ring?"selected":"")+'>'+l+'</option>').join("")+'</select></label><button type="button" data-apply>Apply</button>':"")+'</details>')+'<div id="hub-content" aria-live="polite"><p>Loading…</p></div>';
  const out=root.querySelector("#hub-content");out.dataset.base=base;out.dataset.csrf=root.dataset.csrf;out.dataset.timezone=root.dataset.timezone;
  if(tab==="history"){window.PrettyHistory(out,{category:game,dartType,...(detail||{})});detail=null;return}
+ if(game==="count_up"&&tab!=="history"){try{await countUp(out,current)}catch(e){if(current===seq)out.textContent=e.message}return}
  if(tab==="graphs"){
     if(game==="all"||game==="x01"){window.PrettyX01(out,{...x01Selection(),graphOnly:true});return}
-    if(game!=="practice"&&game!=="count_up"){out.innerHTML=panel("Performance graphs",'<p>This mode has statistics in Overview and saved results in History. Detailed trend graphs are not included for this mode.</p><button type="button" data-group="view" data-value="overview">View statistics</button>');return}
+    if(game!=="practice"){out.innerHTML=panel("Performance graphs",'<p>This mode has statistics in Overview and saved results in History. Detailed trend graphs are not included for this mode.</p><button type="button" data-group="view" data-value="overview">View statistics</button>');return}
  }
  try{
     const n=period==="career"?50:period;
@@ -110,9 +126,6 @@ async function render(){
       if(tab!=="graphs"){
         const d=await get("/api/game-stats",{game,dart_type:dartType,n,rounds,ring});if(current!==seq)return;
         h=modeReport(d);
-      }
-      if(game==="count_up"){
-        const p=await get("/api/practice-stats",{drill:"P02",dart_type:dartType,n,career:period==="career"});if(current!==seq)return;practiceData=p;h+=practiceReport(p);if(tab==="graphs")h+='<p class="muted">Count Up match statistics remain separate in Overview.</p>';
       }
     }
     const recent=panel("Recent activity",rows(activity.items)+'<button data-group="view" data-value="history">All history</button>');if(game==="all")h+='<div class="quick-choices"><a class="btn-link" href="'+esc(base)+'/more?tab=players">Find players</a><a class="btn-link" href="'+esc(base)+'/more?tab=linked">Invitations and linked matches</a></div>';out.innerHTML=(game==="all"?recent+h:h+recent);if(practiceData)drawPractice(out,practiceData);await drawBoard(out,current);

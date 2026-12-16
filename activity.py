@@ -112,6 +112,22 @@ def install(site,db,require):
                 drills[row["drill"]]=row["n"]
         return dict(items=items,total=total,page=page,limit=limit,completed_matches=modes,completed_practice=drills)
 
+    @site.get("/api/count-up")
+    def count_up(request:Request,dart_type:Literal["all","unspecified","bar","metal"]="all"):
+        owner=require(request)["id"];games=[]
+        with db() as c:
+            c.execute("BEGIN")
+            for row in c.execute("SELECT id,coalesce(played_at,created_at) played_at,dart_type,state_json FROM matches WHERE owner_id=? AND game_mode='count_up' AND status='completed' AND (?='all' OR dart_type=?)",(owner,dart_type,dart_type)):
+                state=json.loads(row["state_json"] or "{}")
+                if not state.get("players"):continue
+                p=state["players"][0]
+                games.append(dict(kind="match",id=row["id"],played_at=row["played_at"],dart_type=row["dart_type"],score=p["score"],darts=p["darts"],rounds=state["rules"]["rounds"]))
+            for row in c.execute("SELECT id,completed_at,dart_type,state_json,config_json FROM practice_attempts WHERE owner_id=? AND drill='P02' AND status='completed' AND (?='all' OR dart_type=?)",(owner,dart_type,dart_type)):
+                m=metrics("P02",json.loads(row["config_json"]),json.loads(row["state_json"]))
+                games.append(dict(kind="practice",id=row["id"],played_at=row["completed_at"],dart_type=row["dart_type"],score=m["points"],darts=m["throws"],rounds=10))
+        games.sort(key=lambda g:(g["played_at"],g["kind"],g["id"]))
+        return dict(games=games)
+
     @site.get("/api/practice-stats")
     def practice_stats(request:Request,drill:str="P02",attempt:int|None=None,
         dart_type:Literal["all","unspecified","bar","metal"]="all",n:int=20,career:bool=False):

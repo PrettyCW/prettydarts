@@ -18,3 +18,12 @@ window.PrettyBoard={numbers,svg(attrs,label,cls=""){
  return svg+'<circle '+attrs("25",0)+' cx="160" cy="160" r="30"/><circle '+attrs("BULL",0)+' cx="160" cy="160" r="14"/></svg>';
 }};
 })();
+
+// One row format for every saved game, shared by History and Stats.
+window.PrettyRow=function(m,date,dartLabel,attrs){
+ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const drill=m.kind==="practice"&&m.name!=="Count Up";
+ const info=[date(m.played_at),drill?"Practice":"",m.status==="completed"?"":m.status==="active"?"In progress":"Abandoned",m.dart_type&&m.dart_type!=="unspecified"?dartLabel(m.dart_type):""].filter(Boolean).join(" · ");
+ const result=m.name==="Count Up"?(m.kind==="practice"?"Score "+m.record_value:m.points!=null?"Score "+m.points:""):m.kind==="practice"?m.record_label+": "+m.record_value:m.points!=null?m.points+" points":m.legs!=null?m.legs+" legs":"";
+ return '<div class="match-row activity-row"><div><strong>'+esc(m.name)+'</strong><div class="muted">'+esc(info)+'</div>'+(result?'<div>'+esc(result)+'</div>':'')+'</div><button type="button" '+attrs+'>View</button></div>';
+};
