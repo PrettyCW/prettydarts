@@ -61,7 +61,7 @@ def test_real_browser_release(tmp_path,viewport):
             no_overflow(page)
             assert page.locator(".dart-input").bounding_box()["width"]>=300
             click(page,"dart","T20")
-            click(page,"dart","T20");click(page,"dart","S20")
+            click(page,"dart","T20");click(page,"dart","SO20")
             click(page,"next")
             expect(page.locator(".remaining")).to_have_text("361")
             click(page,"mode","total")

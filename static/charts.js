@@ -40,9 +40,9 @@ function bars(container,rows,{label="Turns"}={}){
 }
 const boardNumbers=window.PrettyBoard.numbers;
 const segmentLabel=id=>({"25":"Outer bull",BULL:"Inner bull",MISS:"Miss"})[id]||
- ({S:"Single",D:"Double",T:"Triple"})[id[0]]+" "+id.slice(1);
+ ({SI:"Inner single",SO:"Outer single"}[id.slice(0,2)]||({S:"Single",D:"Double",T:"Triple"})[id[0]])+" "+id.replace(/^\D+/,"");
 const boardGroups=[
- ["Single",boardNumbers.map(n=>"S"+n)],["Double",boardNumbers.map(n=>"D"+n)],
+ ["Inner single",boardNumbers.map(n=>"SI"+n)],["Outer single",boardNumbers.map(n=>"SO"+n)],["Single, side not recorded",boardNumbers.map(n=>"S"+n)],["Double",boardNumbers.map(n=>"D"+n)],
  ["Triple",boardNumbers.map(n=>"T"+n)],["Outer bull",["25"]],
  ["Inner bull",["BULL"]],["Miss",["MISS"]]
 ];
@@ -55,15 +55,19 @@ function heatmap(container,segments,total){
  const counts=new Map(segments.map(s=>[s.segment,s.hits]));
  const count=id=>counts.get(id)||0;
  const percent=n=>fmt(100*n/total,"%");
- const peak=Math.max(1,...segments.filter(s=>s.segment!=="MISS").map(s=>s.hits));
- const fill=id=>count(id)
-  ? "hsl(338 55% "+(28+50*Math.sqrt(count(id)/peak))+"%)" : "#29242f";
+ const peak=Math.max(1,...segments.filter(s=>s.segment!=="MISS").map(s=>s.hits+(/^S\d/.test(s.segment)?Math.max(counts.get("SI"+s.segment.slice(1))||0,counts.get("SO"+s.segment.slice(1))||0):0)));
+ // Singles saved before inner/outer were tracked have no side; they tint both halves.
+ const unsided=id=>/^S[IO]/.test(id)?count(window.PrettyBase(id)):0;
+ const lit=id=>count(id)+unsided(id);
+ const fill=id=>lit(id)
+  ? "hsl(338 55% "+(28+50*Math.sqrt(lit(id)/peak))+"%)" : "#29242f";
  const throws=n=>fmt(n)+(n===1?" throw":" throws");
  const aria=id=>segmentLabel(id)+", "+throws(count(id))+", "+percent(count(id));
  const attrs=id=>'data-segment="'+id+'" role="button" tabindex="-1" aria-pressed="false" aria-label="'+aria(id)+'" fill="'+fill(id)+'"';
  const svg=window.PrettyBoard.svg(attrs,"Dartboard segments");
  const rows=boardGroups.map(([label,ids])=>{
   const n=ids.reduce((sum,id)=>sum+count(id),0);
+  if(!n&&label==="Single, side not recorded")return "";
   return '<tr><th scope="row">'+label+'</th><td>'+fmt(n)+'</td><td>'+percent(n)+'</td></tr>';
  }).join("");
  container.innerHTML='<p>'+fmt(total)+' recorded individual darts, including misses.</p>'+
@@ -88,7 +92,7 @@ function heatmap(container,segments,total){
    control.setAttribute("tabindex","0");
   }
   const n=count(id);
-  detail.textContent=segmentLabel(id)+" · "+throws(n)+" · "+percent(n);
+  detail.textContent=segmentLabel(id)+" · "+throws(n)+" · "+percent(n)+(unsided(id)?" · plus "+unsided(id)+" older with no side":"");
  }
  for(const control of controls){
   control.addEventListener("pointerenter",e=>{if(e.pointerType==="mouse")show(control)});
@@ -108,7 +112,7 @@ function heatmap(container,segments,total){
    show(e.target);
   }
  });
- show(controls.find(control=>control.dataset.segment===segments.find(s=>s.segment!=="MISS")?.segment)||controls[0]);
+ show(controls.find(control=>control.dataset.segment===segments.find(s=>s.segment!=="MISS")?.segment.replace(/^S(?=\d)/,"SO"))||controls[0]);
  if(segments[0]?.segment==="MISS")show(miss);
 }
 window.PrettyCharts={line,bars,heatmap};

@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import HTTPException, Query, Request
 from pydantic import Field
 from live import Model, Action, encode, digest
-from x01 import SEGMENTS, RuleError, achievable_scores, integer
+from x01 import SEGMENTS, base, RuleError, achievable_scores, integer
 
 GAMES={"cricket":"Cricket","cutthroat":"Cutthroat Cricket","count_up":"Count Up","clock":"Around the Clock"}
 TARGETS=["15","16","17","18","19","20","BULL"]
@@ -30,8 +30,8 @@ class Input(Action):
 def rules_for(body,players):
     integer(players,1,16,"players")
     integer(body.starting_player,0,players-1,"starter")
-    if body.game in ("cricket","cutthroat") and players<2:
-        raise RuleError("Cricket requires at least two players")
+    if body.game=="cutthroat" and players<2:
+        raise RuleError("Cutthroat requires at least two players")
     if body.rounds is not None and body.game!="count_up":raise RuleError("Round limit is for Count Up only")
     if body.ring is not None and body.game!="clock":raise RuleError("Ring is for Around the Clock only")
     return dict(game=body.game,players=players,starting_player=body.starting_player,
@@ -47,10 +47,12 @@ def initial(rules):
 def cricket_hit(d):
     if d in ("25","BULL"):return 6,1 if d=="25" else 2
     if d=="MISS":return None,0
+    d=base(d)
     n=int(d[1:])
     return (n-15,{"S":1,"D":2,"T":3}[d[0]]) if n>=15 else (None,0)
 
 def clock_hit(d,progress,ring):
+    d=base(d)
     return d not in ("MISS","25","BULL") and int(d[1:])==progress+1 and (ring=="any" or d[0]==ring)
 
 def eligible(state):

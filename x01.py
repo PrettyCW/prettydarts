@@ -13,6 +13,16 @@ SEGMENTS = {"MISS": 0, "25": 25, "BULL": 50}
 SEGMENTS.update({f"{ring}{n}": n * m for ring, m in (("S", 1), ("D", 2), ("T", 3)) for n in range(1, 21)})
 DOUBLES = frozenset([f"D{n}" for n in range(1, 21)] + ["BULL"])
 TRIPLES = frozenset(f"T{n}" for n in range(1, 21))
+# Targets and suggestions use these. Singles can also be recorded by side (SI inner, SO outer).
+BOARD = tuple(SEGMENTS)
+SEGMENTS.update({f"S{side}{n}": n for side in "IO" for n in range(1, 21)})
+
+
+def base(segment):
+    """The scoring segment: an inner or outer single is still that single."""
+    return "S" + segment[2:] if segment[:2] in ("SI", "SO") else segment
+
+
 SCORES = frozenset(SEGMENTS.values())
 
 
@@ -163,7 +173,7 @@ def _route_exists(rules, before, credited, count, bust, won, raw_score,
             return False
         if not bust and current.remaining - 60*(count-depth) > before.remaining-credited:
             return False
-        for segment, points in SEGMENTS.items():
+        for segment, points in ((s, SEGMENTS[s]) for s in BOARD):
             next_raw = raw + points
             if raw_score is not None and next_raw > raw_score:
                 continue
@@ -258,8 +268,8 @@ def checkout_routes(rules, state, limit=5, max_darts=3):
     if state.remaining > max_darts*60:
         return ()
     finals = ("D20","D16","D18","D12","D10","D8","BULL","D4","D2","D1")
-    finish_order = tuple(dict.fromkeys(finals + tuple(sorted(SEGMENTS, key=lambda s: (-SEGMENTS[s], s)))))
-    scoring_order = tuple(sorted((s for s in SEGMENTS if s != "MISS"), key=lambda s: (-SEGMENTS[s], s)))
+    finish_order = tuple(dict.fromkeys(finals + tuple(sorted(BOARD, key=lambda s: (-SEGMENTS[s], s)))))
+    scoring_order = tuple(sorted((s for s in BOARD if s != "MISS"), key=lambda s: (-SEGMENTS[s], s)))
     routes = []
     def walk(current, path, left):
         if len(routes) >= limit or current.remaining > left*60:

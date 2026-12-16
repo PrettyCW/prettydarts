@@ -84,7 +84,7 @@ def test_clock_progress(ring):
     assert aggregate([s])["best_clock_darts"]==22
 
 def test_invalid_game_input():
-    with pytest.raises(RuleError):state("cricket",1)
+    with pytest.raises(RuleError):state("cutthroat",1)
     with pytest.raises(RuleError):state("clock",2,rounds=2)
     with pytest.raises(RuleError):apply(state("cricket"),0,"total",total=60)
     with pytest.raises(RuleError):apply(state("clock"),1,"dart",["S1"]*3)

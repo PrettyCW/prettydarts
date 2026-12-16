@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import HTTPException, Query, Request
 from pydantic import Field
 from live import Model, Action, encode, digest
-from x01 import Rules, LegState, RuleError, SEGMENTS, DOUBLES, achievable_scores, checkout_routes, score_darts
+from x01 import BOARD, base, Rules, LegState, RuleError, SEGMENTS, DOUBLES, achievable_scores, checkout_routes, score_darts
 
 VERSION=1
 D=[f"D{i}" for i in range(1,21)]+["BULL"]
@@ -96,7 +96,7 @@ def configuration(body):
     if p=="P18":return {"ring":body.ring or "any"}
     if p=="CUSTOM":
         targets=body.targets
-        if not targets or any(t not in SEGMENTS or t=="MISS" for t in targets):raise RuleError("Choose actual board targets")
+        if not targets or any(t not in BOARD or t=="MISS" for t in targets):raise RuleError("Choose actual board targets")
         repeat=body.repeats or 1
         return {"targets":targets,"repeats":repeat,"dart_limit":body.dart_limit or len(targets)*repeat,"scoring":body.scoring or "hits"}
     return {}
@@ -146,6 +146,7 @@ def target(p,c,seed,s):
 
 def hit(t,d):
     if t is None:return None
+    d=base(d)
     if t=="25/BULL":return d in ("25","BULL")
     if t.startswith("ANY"):return d in (r+t[3:] for r in "SDT")
     return t==d
@@ -258,8 +259,10 @@ def apply(p,c,seed,state,mode,segment=None,total=None):
 
 def metrics(p,c,s):
     def ratio(a,b,k=1):return round(a/b*k,2) if b else None
-    return dict(throws=s["throws"],points=s["points"],raw_points=s["raw_points"],score=s["score"],
-                average=ratio(s["points"],s["throws"],3),target_pct=ratio(s["hits"],s["target_throws"],100),
+    # checkout drills credit points when the turn ends; count the turn in progress too
+    live=s["points"]+(s["visit_start"]-s["left"] if s.get("pending") else 0)
+    return dict(throws=s["throws"],points=live,raw_points=s["raw_points"],score=s["score"],
+                average=ratio(live,s["throws"],3),target_pct=ratio(s["hits"],s["target_throws"],100),
                 target_throws=s["target_throws"],hits=s["hits"],exact_darts=s["known_darts"],
                 outer_pct=ratio(s["outer"],s["throws"],100) if p=="P21" else None,
                 inner_pct=ratio(s["inner"],s["throws"],100) if p=="P21" else None,

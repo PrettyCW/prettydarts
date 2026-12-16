@@ -85,3 +85,8 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
 /* tick boxes sit beside their words */
 label:has(>input[type=checkbox]){display:flex;align-items:center;gap:.6rem}
 label>input[type=checkbox]{width:auto;min-height:0;margin:0;flex:none}
+
+/* darts thrown this turn stay lit */
+.dart-input .thrown{stroke:#fff;stroke-width:2.4}
+.abandon-row{display:flex;justify-content:center;margin:110px 0 24px}
+.abandon-row button{min-height:36px;padding:6px 14px;font-size:13px;background:transparent;opacity:.65}

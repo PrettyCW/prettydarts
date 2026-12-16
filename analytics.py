@@ -7,7 +7,7 @@ import statistics
 from typing import Literal
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException, Query, Request
-from x01 import Rules, LegState, SEGMENTS, DOUBLES, RULE_VERSION, checkout_routes
+from x01 import Rules, LegState, SEGMENTS, DOUBLES, RULE_VERSION, checkout_routes, base
 
 WINDOWS=(5,10,20,50,100,250)
 BINS=((0,0),(1,59),(60,79),(80,99),(100,119),(120,139),(140,179),(180,180))
@@ -258,6 +258,7 @@ class CheckoutFacts:
         if not v["checkout"]:return
         self.counts["finishes"]+=1
         segment=v.get("finishing_segment")
+        segment=base(segment) if segment else segment
         if segment in SEGMENTS and segment!="MISS":
             self.segments[segment]+=1
             self.counts["known_segments"]+=1

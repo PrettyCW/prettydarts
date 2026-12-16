@@ -1,5 +1,8 @@
 "use strict";
 // The one dartboard: used for scoring input and for every heatmap.
+// Singles are recorded by side: SI20 inner, SO20 outer. PrettyBase gives the scoring segment.
+window.PrettyBase=d=>String(d).replace(/^S[IO]/,"S");
+window.PrettyDarts=darts=>darts.map(window.PrettyBase).join(" ");
 (()=>{
 const numbers=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const point=(r,i)=>{const a=i*Math.PI/10;return [+(160+r*Math.sin(a)).toFixed(3),+(160-r*Math.cos(a)).toFixed(3)].join(" ")};
@@ -10,8 +13,7 @@ window.PrettyBoard={numbers,svg(attrs,label,cls=""){
  numbers.forEach((n,i)=>{
   svg+='<g '+attrs("D"+n,0)+'>'+path(i,122,140)+'</g>';
   svg+='<g '+attrs("T"+n,0)+'>'+path(i,70,88)+'</g>';
-  if(cls){svg+='<g '+attrs("S"+n,0)+'>'+path(i,88,122)+'</g><g '+attrs("S"+n,1)+'>'+path(i,30,70)+'</g>'}
-  else svg+='<g '+attrs("S"+n,0)+'>'+path(i,30,70)+path(i,88,122)+'</g>';
+  svg+='<g '+attrs("SO"+n,0)+'>'+path(i,88,122)+'</g><g '+attrs("SI"+n,1)+'>'+path(i,30,70)+'</g>';
   const [x,y]=point(151,i).split(" ");
   svg+='<text x="'+x+'" y="'+y+'" text-anchor="middle" dominant-baseline="central">'+n+'</text>';
  });

@@ -1,5 +1,6 @@
 "use strict";
 (()=>{
+const segName=id=>({"25":"Outer bull",BULL:"Inner bull",MISS:"Miss"})[id]||String(id).replace(/^SI/,"Inner S").replace(/^SO/,"Outer S");
 const dartLabel=v=>({bar:"Bar Darts",metal:"Metal Darts",unspecified:"Unspecified"})[v]||"Unspecified";
 
 window.PrettyX01=function(root,selection={}){
@@ -69,7 +70,7 @@ function renderImprovement(d){
  '<div class="quick-choices" role="group" aria-label="Dart sample"><button type="button" data-dart-sample="current" aria-pressed="true" class="selected">Latest sample</button><button type="button" data-dart-sample="previous" aria-pressed="false">Previous sample</button></div><div id="comparison-board"></div>'+
  '<details class="advanced"><summary>Segment comparison</summary>'+table(["Segment","Latest hits / share","Previous hits / share","Change"],keys.map(k=>{
  const i=x.get(k)||0,j=y.get(k)||0,p=share(cur,i),q=share(prev,j);
- return [k,cur.darts?i+" / "+fmtShare(cur,i):"—",prev.darts?j+" / "+fmtShare(prev,j):"—",signed(p==null||q==null?null:Math.round((p-q)*100)/100," pp")];
+ return [segName(k),cur.darts?i+" / "+fmtShare(cur,i):"—",prev.darts?j+" / "+fmtShare(prev,j):"—",signed(p==null||q==null?null:Math.round((p-q)*100)/100," pp")];
  }))+'</details>');
  return h;
 }
@@ -182,7 +183,7 @@ h+=panel("Personal records · lifetime",table(["Record","Value","Match","Source"
 h+=detailPanel("Period comparison",table(["Metric","Selected","Previous","Lifetime"],[["3-dart average",fmt(c.average),fmt(p.average),fmt(l.average)],["Points per dart",fmt(c.ppd),fmt(p.ppd),fmt(l.ppd)],["First 3",fmt(c.prefix["3"].average),fmt(p.prefix["3"].average),fmt(l.prefix["3"].average)],["First 9",fmt(c.prefix["9"].average),fmt(p.prefix["9"].average),fmt(l.prefix["9"].average)],["First 12",fmt(c.prefix["12"].average),fmt(p.prefix["12"].average),fmt(l.prefix["12"].average)],["Average before checkout range",fmt(c.scoring_average),fmt(p.scoring_average),fmt(l.scoring_average)],["Legs",c.legs,p.legs,l.legs],["Turns with known counts",c.known_visits+" / "+c.visits,p.known_visits+" / "+p.visits,l.known_visits+" / "+l.visits],["Exact individual darts",c.exact_darts,p.exact_darts,l.exact_darts]]));
 h+=detailPanel("Scoring distribution",table(["Score","Turns"],c.distribution.map(x=>[x.label,x.count]))+table(["Threshold (cumulative)","Count","Per 100 turns"],Object.entries(c.thresholds).map(([k,v])=>[k==="180"?k:k+"+",v.count,fmt(v.per100)]))+'<p>Bust rate: '+fmt(c.bust_rate,"%")+' · Full-turn spread: '+fmt(c.consistency)+' ('+c.consistency_visits+' turns)</p>');
 h+=detailPanel("Finishing",table(["Metric","Value"],[["Checkout % (declared attempts)",fmt(c.checkout_pct,"%")],["Turns with declared attempt counts",c.attempt_known_visits],["Checkout turn % (finish was possible)",fmt(c.checkout_visit_pct,"%")],["Eligible starting turns",c.checkout_eligible_visits],["Highest / average checkout",fmt(c.highest_checkout)+" / "+fmt(c.average_checkout)],["100+ checkouts",c.checkouts_100],...Object.entries(c.finish_counts).map(([k,v])=>[k+"-dart finishes",v])]));
-h+=detailPanel("Individual dart observations",'<p class="muted">Every dart recorded one by one, misses included.</p>'+table(["Segment","Hits","Frequency"],c.segments.map(x=>[x.segment,x.hits,fmt(x.pct,"%")]))+table(["Position","Throws","Non-miss %","Raw points/dart"],c.positions.map((x,i)=>[i+1,x.throws,fmt(x.hit_pct,"%"),fmt(x.raw_ppd)])));
+h+=detailPanel("Individual dart observations",'<p class="muted">Every dart recorded one by one, misses included.</p>'+table(["Segment","Hits","Frequency"],c.segments.map(x=>[segName(x.segment),x.hits,fmt(x.pct,"%")]))+table(["Position","Throws","Non-miss %","Raw points/dart"],c.positions.map((x,i)=>[i+1,x.throws,fmt(x.hit_pct,"%"),fmt(x.raw_ppd)])));
 h+=detailPanel("Competitive results",'<p class="muted">Games against other players only.</p>'+table(["Metric","Value"],[["Match wins",d.unit==="leg"?"—":c.match_wins+" / "+c.competitive_matches],["Match win %",fmt(c.match_win_pct,"%")],["Leg wins",c.leg_wins+" / "+c.competitive_legs],["Leg win %",fmt(c.leg_win_pct,"%")],["Leg differential",c.leg_differential],["Set win %",fmt(c.set_win_pct,"%")],["Starting leg win %",fmt(c.starter_win_pct,"%")],["Non-starting leg win %",fmt(c.nonstarter_win_pct,"%")],["Longest match win streak",d.unit==="leg"?"—":c.best_win_streak]]));
 h+=detailPanel("Games added as totals",'<p class="muted">Games added by hand as totals only.</p>'+table(["Metric","Selected","Lifetime"],[["Records",s.matches,sl.matches],["Records with points and counts",s.known_matches,sl.known_matches],["Three-dart average",fmt(s.average),fmt(sl.average)],["Known darts",s.darts,sl.darts]]));
 h+=renderPracticeInsights(d);
