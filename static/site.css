@@ -53,3 +53,23 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
 
 .dartpad{display:grid;gap:8px}.dart-input [aria-disabled=true]{opacity:.45;cursor:not-allowed}.dart-input [data-action]:active{fill:#f0b4c4}
 .dart-input [data-action]:focus{outline:none}
+
+/* Board targets, and a game screen that fits a phone */
+.dartboard .aim{stroke:#b5e7d2;stroke-width:2.4}
+.dartpad{position:relative}.dartpad>.miss{position:absolute;right:0;bottom:0;min-width:68px}
+.scoring>button{order:2}.scoring>.preferences{order:3}
+@media(max-width:750px){
+ body:has(.scoring) .site-header,body:has(.scoring) .top-glow,body:has(.scoring) main>.eyebrow,body:has(.scoring) main>h1,body:has(.scoring) main>.quick-choices{display:none}
+ body:has(.scoring) main{padding:6px 0 24px}
+ body:has(.scoring) .play-top{padding:4px 0;border:0}body:has(.scoring) .play-top h2{margin:0;font-size:18px}
+ body:has(.scoring) .score-grid{margin:4px 0 8px;gap:6px}body:has(.scoring) .score-card{padding:8px 12px}
+ body:has(.scoring) .score-card h3{margin:0;font-size:14px}body:has(.scoring) .score-card .eyebrow{display:none}
+ body:has(.scoring) .remaining{font-size:40px;line-height:1.1}
+ body:has(.scoring) .score-card{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px}
+ .scoring .mode-row button{min-height:38px;padding:6px}
+ .scoring{padding:10px;gap:8px}.scoring .slots div{padding:6px 4px}.scoring .slots strong{font-size:18px;margin-top:2px}
+ .scoring .checkout-hint,.scoring p[role=status]{min-height:0}.scoring p:empty,.checkout-hint:empty{display:none}
+ .scoring .dart-input{max-width:min(100%,48vh);min-width:min(100%,300px)}
+ main>.eyebrow{display:none}main>h1{font-size:28px;margin:0 0 12px}
+ #stats-hub .quick-choices[aria-label=game]{flex-wrap:nowrap;overflow-x:auto}#stats-hub .quick-choices[aria-label=game]>button{flex:none}
+}

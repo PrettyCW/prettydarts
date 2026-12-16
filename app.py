@@ -275,8 +275,13 @@ def create_app(db_path=None, base_path=None, secure=None):
     @site.get("/")
     def home(request: Request):
         a = session(request)
-        body = f'<p>Welcome, {escape(a["display_name"])}.</p>' if a else '<p>Track your darts, practice and progress.</p>'
-        return page("Home", body + f'<div class="home-actions"><a class="btn-primary" href="{url("/play")}">Play</a><a class="btn-primary" href="{url("/practice")}">Practice</a><a class="btn-primary" href="{url("/stats")}">Stats &amp; history</a></div><p class="muted">All your results, practice sessions and personal records in Stats.</p>', a)
+        if not a:
+            return page("Home", f'<p>Track your darts, practice and progress.</p><div class="home-actions"><a class="btn-primary" href="{url("/login")}">Sign in</a></div>', a)
+        body = (f'<p>Welcome, {escape(a["display_name"])}.</p><div class="home-actions"><a class="btn-primary" href="{url("/games?game=count_up&quick=1")}">Start Count Up</a><a class="btn-primary" href="{url("/play?quick=1")}">Start 501</a></div>'
+                f'<div class="quick-choices"><a href="{url("/play")}">Other games</a><a href="{url("/practice")}">Practice</a><a href="{url("/stats")}">Stats</a></div>'
+                f'<div id="home" data-base="{url("")}" data-timezone="{escape(a["timezone"],quote=True)}"></div>'
+                f'<script src="{url("/static/board.js")}" defer></script><script src="{url("/static/home.js")}" defer></script>')
+        return page("Home", body, a)
 
     @site.get("/register")
     def registration(request: Request):

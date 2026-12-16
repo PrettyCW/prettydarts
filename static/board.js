@@ -8,14 +8,14 @@ const path=(i,inner,outer)=>'<path d="M '+point(outer,i-.5)+" A "+outer+" "+oute
 window.PrettyBoard={numbers,svg(attrs,label,cls=""){
  let svg='<svg class="dartboard '+cls+'" viewBox="0 0 320 320" role="group" aria-label="'+label+'">';
  numbers.forEach((n,i)=>{
-  svg+='<g '+attrs("D"+n,0)+'>'+path(i,122,140)+'</g>';
-  svg+='<g '+attrs("T"+n,0)+'>'+path(i,70,88)+'</g>';
-  if(cls){svg+='<g '+attrs("S"+n,0)+'>'+path(i,88,122)+'</g><g '+attrs("S"+n,1)+'>'+path(i,30,70)+'</g>'}
-  else svg+='<g '+attrs("S"+n,0)+'>'+path(i,30,70)+path(i,88,122)+'</g>';
+  svg+='<g '+attrs("D"+n,0)+'>'+path(i,114,142)+'</g>';
+  svg+='<g '+attrs("T"+n,0)+'>'+path(i,64,92)+'</g>';
+  if(cls){svg+='<g '+attrs("S"+n,0)+'>'+path(i,92,114)+'</g><g '+attrs("S"+n,1)+'>'+path(i,32,64)+'</g>'}
+  else svg+='<g '+attrs("S"+n,0)+'>'+path(i,32,64)+path(i,92,114)+'</g>';
   const [x,y]=point(151,i).split(" ");
   svg+='<text x="'+x+'" y="'+y+'" text-anchor="middle" dominant-baseline="central">'+n+'</text>';
  });
- return svg+'<circle '+attrs("25",0)+' cx="160" cy="160" r="30"/><circle '+attrs("BULL",0)+' cx="160" cy="160" r="14"/></svg>';
+ return svg+'<circle '+attrs("25",0)+' cx="160" cy="160" r="32"/><circle '+attrs("BULL",0)+' cx="160" cy="160" r="16"/></svg>';
 }};
 })();
 
