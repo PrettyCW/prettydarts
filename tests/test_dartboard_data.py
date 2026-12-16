@@ -35,3 +35,10 @@ def test_activity_reports_latest_x01_rules_so_stats_open_on_it(tmp_path):
         r=c.post(P+f"/api/matches/{r.json()['id']}/visits",headers=h,json=dict(key="latest-x01-visit-000001",revision=0,player=0,mode="dart",darts=["D20"],checkout_attempts=1))
         assert r.status_code==200,r.text
         assert c.get(P+"/api/activity").json()["latest_x01"]==dict(start=40,in_rule="straight",out_rule="straight")
+
+
+def test_browsers_get_a_readable_error_page_and_the_api_stays_json(tmp_path):
+    with client(tmp_path/"db") as c:
+        page=c.get(P+"/nope",headers={"accept":"text/html"})
+        assert page.status_code==404 and "That page does not exist." in page.text
+        assert c.get(P+"/api/nope",headers={"accept":"text/html"}).json()=={"detail":"Not Found"}

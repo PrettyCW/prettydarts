@@ -81,3 +81,7 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
  .site-header .header-nav{order:0;width:auto;flex:1}.header-right:not(:has(a)){display:none}
  main>.eyebrow{display:none}main>h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}main{padding-top:12px}
 }
+
+/* tick boxes sit beside their words */
+label:has(>input[type=checkbox]){display:flex;align-items:center;gap:.6rem}
+label>input[type=checkbox]{width:auto;min-height:0;margin:0;flex:none}

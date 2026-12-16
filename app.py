@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
@@ -219,6 +221,19 @@ def create_app(db_path=None, base_path=None, secure=None):
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e0c11"><link rel="manifest" href="{url('/static/manifest.webmanifest')}"><link rel="apple-touch-icon" href="{url('/static/icon-180.png')}"><title>{escape(title)} · PrettyDarts</title>
 <link rel="stylesheet" href="{url('/static/site.css')}"></head><body><div class="top-glow"></div><header class="site-header"><div class="container header-inner"><a class="logo" href="{url("/")}"><span class="logo-mark">PD</span><span><span class="logo-name">Pretty<span>Darts</span></span><span class="logo-sub">DARTS ANALYTICS</span></span></a><nav class="header-nav" aria-label="Main navigation">{links}</nav><div class="header-right">{auth}</div></div></header>
 <main class="container"><div class="eyebrow">PrettyDarts</div><h1>{escape(title)}</h1>{body}</main>{script}</body></html>""")
+
+    @site.exception_handler(StarletteHTTPException)
+    async def friendly_error(request: Request, exc: StarletteHTTPException):
+        path = request.url.path[len(prefix):]
+        if path.startswith("/api/") or "text/html" not in request.headers.get("accept", ""):
+            return await http_exception_handler(request, exc)
+        message = {"Invalid credentials": "Wrong username or password.", "Not Found": "That page does not exist.",
+                   "Invalid CSRF token": "This page expired. Go back, reload it and try again."}.get(exc.detail, str(exc.detail))
+        retry = path if path in ("/login", "/register", "/settings") else "/"
+        label = "Go home" if retry == "/" else "Try again"
+        response = page("Sorry", f'<p>{escape(message)}</p><p><a class="btn-primary" href="{url(retry)}">{label}</a></p>', session(request))
+        response.status_code = exc.status_code
+        return response
 
     def auth_form(kind, request):
         if session(request):

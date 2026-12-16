@@ -41,7 +41,7 @@ function renderEquipment(d){
   ["3-dart average change",e=>signed(e.average_change)]
  ];
  return panel("Equipment comparison",'<p class="muted">'+selected+
-  ' · Completed detailed X01 · Rule version '+d.filters.rule_version+
+  ' · Finished games only'+
   '</p>'+table(["Metric","Bar Darts","Metal Darts"],rows
    .filter((_,i)=>d.period!=="lifetime"||i<5).map(([label,value])=>[label,value(bar),value(metal)]))+
   '<p class="muted">'+(d.period==="last"?"Each type uses its own preceding window. ":
@@ -171,8 +171,8 @@ function renderGraphs(d){
  out.querySelectorAll("[data-chart-group]").forEach(b=>b.addEventListener("click",()=>{chartGroup=b.dataset.chartGroup;if(selection.onChartGroup)selection.onChartGroup(chartGroup);renderGraphs(d);out.querySelector('[data-chart-group="'+chartGroup+'"]').focus()}));
 }
 function render(d){if(selection.graphOnly){renderGraphs(d);return}const c=d.current,p=d.previous,l=d.lifetime,s=d.summary_only,sl=d.summary_lifetime;
-let h='<p class="muted">Completed detailed '+esc(d.unit==="match"?"matches":"legs in completed matches")+' · '+esc(d.filters.timezone)+' · '+esc(d.filters.dart_type==="all"?"All darts":dartLabel(d.filters.dart_type))+' · owner scores only · unknown values shown as —</p>';
-h+=panel(d.filters.start+" X01",tiles([["3-dart average",c.average,c.known_darts+" known darts"],["First 9",c.prefix["9"].average],["Checkout %",fmt(c.checkout_pct,"%")],["Legs",c.legs]]));
+let h='';
+h+=panel(d.filters.start+" X01 · "+d.filters.out_rule+" out",'<p class="muted">Other scores or rules are under Advanced X01 filters.</p>'+tiles([["3-dart average",c.average,c.known_darts+" known darts"],["First 9",c.prefix["9"].average],["Checkout %",fmt(c.checkout_pct,"%")],["Legs",c.legs]]));
 h+=panel("Dartboard · career",'<div id="x01-board"></div>');
 h+=panel("Performance trend",graph(d.trend)+'<p class="muted">Showing '+d.trend.length+' of '+d.trend_total+' records in this selection.</p>');
 h+=selection.recent||"";
