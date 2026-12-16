@@ -31,8 +31,8 @@ function line(container,points,series,{title="",suffix="",timezone="UTC",unit="m
  svg.addEventListener("pointerdown",pointer);
  show(points.length-1);
 }
-function bars(container,rows,{label="Visits"}={}){
- if(!rows.some(r=>r.count>0)){container.innerHTML='<p class="muted">No recorded visits in this selection.</p>';return}
+function bars(container,rows,{label="Turns"}={}){
+ if(!rows.some(r=>r.count>0)){container.innerHTML='<p class="muted">No recorded turns in this selection.</p>';return}
  const w=640,h=210,l=36,r=12,t=10,b=36,m=Math.max(...rows.map(r=>r.count)),width=(w-l-r)/rows.length;
  let g='<svg class="analytics-svg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(label)+'">';
  rows.forEach((row,i)=>{const height=row.count/m*(h-t-b),x=l+i*width+width*.15,yy=h-b-height;g+='<rect x="'+x+'" y="'+yy+'" width="'+(width*.7)+'" height="'+height+'" rx="3" fill="#d68da6"><title>'+esc(row.label+": "+row.count+" "+label.toLowerCase())+'</title></rect><text x="'+(x+width*.35)+'" y="'+(yy-4)+'" text-anchor="middle" fill="#f3b4c6" font-size="13">'+row.count+'</text><text x="'+(x+width*.35)+'" y="'+(h-b+17)+'" text-anchor="middle" fill="#bdb6c3" font-size="12">'+esc(row.label)+'</text>'});

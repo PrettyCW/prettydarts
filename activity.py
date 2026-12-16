@@ -110,7 +110,13 @@ def install(site,db,require):
                 modes[mode]=modes.get(mode,0)+row["n"]
             for row in c.execute("SELECT drill,count(*) n FROM practice_attempts WHERE owner_id=? AND status='completed'"+equipment+" GROUP BY drill",args):
                 drills[row["drill"]]=row["n"]
-        return dict(items=items,total=total,page=page,limit=limit,completed_matches=modes,completed_practice=drills)
+            # X01 stats open on the rules of the latest finished game, so it is never filtered out.
+            row=c.execute("SELECT game_mode,state_json FROM matches WHERE owner_id=? AND status='completed' AND game_mode GLOB '[0-9]*'"+equipment+" ORDER BY coalesce(played_at,created_at) DESC,id DESC LIMIT 1",args).fetchone()
+            latest=None
+            if row:
+                state=json.loads(row["state_json"] or "{}");rules=(state.get("rules") or {}).get("x01") or {}
+                latest=dict(start=int(row["game_mode"]),**{k:rules[k] for k in ("in_rule","out_rule") if k in rules})
+        return dict(items=items,total=total,page=page,limit=limit,completed_matches=modes,completed_practice=drills,latest_x01=latest)
 
     @site.get("/api/count-up")
     def count_up(request:Request,dart_type:Literal["all","unspecified","bar","metal"]="all"):

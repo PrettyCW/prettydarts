@@ -257,6 +257,16 @@ def install(site,db,require,csrf_check):
         a=require(request)
         if n not in (5,10,20,50,100,250):raise HTTPException(422,"Invalid window")
         with db() as c:
-            rows=c.execute("SELECT state_json FROM matches WHERE owner_id=? AND game_mode=? AND status='completed' AND rule_version=? AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at),id",(a["id"],game,VERSION,dart_type,dart_type))
+            rows=c.execute("SELECT id,coalesce(played_at,created_at) played_at,state_json FROM matches WHERE owner_id=? AND game_mode=? AND status='completed' AND rule_version=? AND (?='all' OR dart_type=?) ORDER BY coalesce(played_at,created_at),id",(a["id"],game,VERSION,dart_type,dart_type))
+            rows=rows.fetchall()
             result=stream_game_stats(rows,game,rounds,ring,n)
+            key="target_pct" if game=="clock" else "marks_per_round"
+            trend=[]
+            for row in rows[-50:] if game!="count_up" else []:
+                one=stream_game_stats([row],game,rounds,ring,n)["lifetime"]
+                if one["matches"]:trend.append(dict(id=row["id"],played_at=row["played_at"],individual=one[key]))
+            for i,p in enumerate(trend):
+                seen=[x["individual"] for x in trend[max(0,i-9):i+1] if x["individual"] is not None]
+                p["rolling"]=round(sum(seen)/len(seen),2) if seen else None
+            result["trend"]=trend
         return dict(game=game,dart_type=dart_type,version=VERSION,rounds=rounds if game=="count_up" else None,ring=ring if game=="clock" else None,**result)
