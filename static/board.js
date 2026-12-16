@@ -27,3 +27,10 @@ window.PrettyRow=function(m,date,dartLabel,attrs){
  const result=m.name==="Count Up"?(m.kind==="practice"?"Score "+m.record_value:m.points!=null?"Score "+m.points:""):m.kind==="practice"?m.record_label+": "+m.record_value:m.points!=null?m.points+" points":m.legs!=null?m.legs+" legs":"";
  return '<div class="match-row activity-row"><div><strong>'+esc(m.name)+'</strong><div class="muted">'+esc(info)+'</div>'+(result?'<div>'+esc(result)+'</div>':'')+'</div><button type="button" '+attrs+'>View</button></div>';
 };
+
+// Keep result screens short: the ring-by-ring table opens on demand.
+window.PrettyCollapse=el=>{
+ const table=el.querySelector("table");if(!table)return;
+ const box=document.createElement("details");box.className="advanced";box.innerHTML="<summary>Ring breakdown</summary>";
+ table.before(box);box.append(table);
+};

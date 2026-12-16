@@ -213,10 +213,12 @@ def create_app(db_path=None, base_path=None, secure=None):
                           ("/stats", "Stats"), ("/more", "More")])
         auth = (f'<form method="post" action="{url("/logout")}"><input type="hidden" name="csrf" value="{account["csrf"]}"><button>Sign out</button></form>'
                 if account else f'<a href="{url("/login")}">Sign in</a> · <a href="{url("/register")}">Register</a>')
+        script = (f'<script src="{url("/static/app.js")}" data-base="{url("")}" data-csrf="{account["csrf"]}" data-zone="{escape(account["timezone"], quote=True)}" defer></script>'
+                  if account else "")
         return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e0c11"><title>{escape(title)} · PrettyDarts</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e0c11"><link rel="manifest" href="{url('/static/manifest.webmanifest')}"><link rel="apple-touch-icon" href="{url('/static/icon-180.png')}"><title>{escape(title)} · PrettyDarts</title>
 <link rel="stylesheet" href="{url('/static/site.css')}"></head><body><div class="top-glow"></div><header class="site-header"><div class="container header-inner"><a class="logo" href="{url("/")}"><span class="logo-mark">PD</span><span><span class="logo-name">Pretty<span>Darts</span></span><span class="logo-sub">DARTS ANALYTICS</span></span></a><nav class="header-nav" aria-label="Main navigation">{links}</nav><div class="header-right">{auth}</div></div></header>
-<main class="container"><div class="eyebrow">PrettyDarts</div><h1>{escape(title)}</h1>{body}</main></body></html>""")
+<main class="container"><div class="eyebrow">PrettyDarts</div><h1>{escape(title)}</h1>{body}</main>{script}</body></html>""")
 
     def auth_form(kind, request):
         if session(request):
@@ -401,6 +403,22 @@ def create_app(db_path=None, base_path=None, secure=None):
         body=f'<div id="stats-hub" data-base="{url("")}" data-account="{a["id"]}" data-csrf="{a["csrf"]}" data-timezone="{escape(a["timezone"],quote=True)}"><p>Loading statistics…</p></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/history.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/stats.js")}" defer></script><script src="{url("/static/hub.js")}" defer></script>'
         return page("Stats",body,a)
 
+    @site.post("/api/timezone")
+    def device_timezone(request: Request, body: dict):
+        a = require(request)
+        csrf_check(request, request.headers.get("x-csrf-token", ""), a)
+        zone = body.get("timezone")
+        try:
+            if not isinstance(zone, str) or len(zone) > 100:
+                raise ValueError
+            ZoneInfo(zone)
+        except Exception:
+            raise HTTPException(422, "Invalid timezone")
+        with db() as c:
+            # Only fills the default; a zone chosen in Settings is left alone.
+            c.execute("UPDATE accounts SET timezone=? WHERE id=? AND timezone='UTC'", (zone, a["id"]))
+        return {"ok": True}
+
     @site.get("/practice")
     def practice(request: Request):
         a=session(request)
@@ -424,7 +442,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         a=session(request)
         if not a:
             return redirect("/login")
-        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/community.js")}" defer></script>'
+        body=f'<p><a href="{url("/settings")}">Account settings</a></p><div id="community" data-base="{url("")}" data-csrf="{a["csrf"]}" data-account="{a["id"]}"></div><form method="post" action="{url("/logout")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><button>Sign out</button></form><script src="{url("/static/board.js")}" defer></script><script src="{url("/static/charts.js")}" defer></script><script src="{url("/static/community.js")}" defer></script>'
         return page("More",body,a)
 
     @root.middleware("http")

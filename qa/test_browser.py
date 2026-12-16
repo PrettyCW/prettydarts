@@ -169,7 +169,7 @@ def test_practice_local_batch_and_no_idle_requests(tmp_path):
             expect(page.get_by_text("Pending: T20 D20",exact=True)).to_be_visible()
             click(page,"dart","BULL")
             expect(page.locator(".remaining")).to_have_text("T20")
-            expect(page.get_by_text("0 / 3 darts in local visit",exact=True)).to_be_visible()
+            expect(page.get_by_text("0 / 3 darts this turn",exact=True)).to_be_visible()
             expect(page.locator("#practice-records")).not_to_have_text("Loading…")
             assert sum(method=="POST" and url.endswith("/batch") for method,url in requests)==1
             assert not any(method=="POST" and url.endswith("/throw") for method,url in requests)
@@ -225,7 +225,7 @@ def test_slow_network_local_scoring_feedback(tmp_path):
             assert max(samples)<100
             start=time.perf_counter()
             click(page,"dart","BULL")
-            expect(page.get_by_text("0 / 3 darts in local visit",exact=True)).to_be_visible()
+            expect(page.get_by_text("0 / 3 darts this turn",exact=True)).to_be_visible()
             elapsed=(time.perf_counter()-start)*1000
             assert sum(method=="POST" and url.endswith("/batch") for method,url in requests)==1
             expect(page.locator(".remaining")).to_have_text("T20")

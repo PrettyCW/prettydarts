@@ -90,12 +90,12 @@ async function countUp(out,current){
  if(!all.length)return;
  window.PrettyCharts.line(out.querySelector("#count-up-trend"),trend,[["individual","Game"],["rolling","Last 10 games"]],{title:"3-dart average",unit:"game",timezone:zone});
  const b=await get("/api/board",{category:"count_up",dart_type:dartType});if(current!==seq)return;
- window.PrettyCharts.heatmap(out.querySelector("#hub-board"),b.segments,b.darts);
+ window.PrettyCharts.heatmap(out.querySelector("#hub-board"),b.segments,b.darts);window.PrettyCollapse(out.querySelector("#hub-board"));
 }
 async function drawBoard(out,current){
  const d=await get("/api/board",{category:game,dart_type:dartType});if(current!==seq)return;
  out.insertAdjacentHTML("afterbegin",panel("Dartboard · career",'<div id="hub-board"></div>'));
- window.PrettyCharts.heatmap(out.querySelector("#hub-board"),d.segments,d.darts);
+ window.PrettyCharts.heatmap(out.querySelector("#hub-board"),d.segments,d.darts);window.PrettyCollapse(out.querySelector("#hub-board"));
 }
 async function render(){
  if(tab==="graphs"&&game==="all")game="x01";

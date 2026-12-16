@@ -73,3 +73,11 @@ input[type=checkbox],input[type=radio]{width:auto;min-height:0}
  main>.eyebrow{display:none}main>h1{font-size:28px;margin:0 0 12px}
  #stats-hub .quick-choices[aria-label=game]{flex-wrap:nowrap;overflow-x:auto}#stats-hub .quick-choices[aria-label=game]>button{flex:none}
 }
+
+.turns:not(.fixing) td:last-child,.turns:not(.fixing) th:last-child{display:none}
+/* Slim phone header: one row, no repeated page title */
+@media(max-width:750px){
+ .header-inner{flex-wrap:nowrap;gap:4px;padding:6px 0}.site-header .logo>span:last-child,.header-right form{display:none}
+ .site-header .header-nav{order:0;width:auto;flex:1}.header-right:not(:has(a)){display:none}
+ main>.eyebrow{display:none}main>h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}main{padding-top:12px}
+}
