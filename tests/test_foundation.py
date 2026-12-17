@@ -113,6 +113,40 @@ def test_hsts_only_when_secure(tmp_path):
     with client(tmp_path/"b", prefix="", secure=False) as c:
         assert "strict-transport-security" not in c.get("/").headers
 
+def test_change_password(tmp_path):
+    with client(tmp_path/"db") as c, client(tmp_path/"db") as other:
+        assert register(c).status_code == 303
+        assert login(other).status_code == 303
+        tok = csrf(c, P+"/settings")
+        bad = c.post(P+"/settings/password", data={"current_password":"nope","new_password":"new-pass-123","csrf":tok})
+        assert bad.status_code == 401
+        ok = c.post(P+"/settings/password", data={"current_password":PASSWORD,"new_password":"new-pass-123","csrf":tok})
+        assert ok.status_code == 303
+        assert c.get(P+"/api/me").status_code == 200
+        assert other.get(P+"/api/me").status_code == 401
+        with client(tmp_path/"db") as fresh:
+            assert login(fresh).status_code == 401
+        with client(tmp_path/"db") as fresh:
+            assert login(fresh, password="new-pass-123").status_code == 303
+        assert c.post(P+"/settings/password", data={"current_password":"new-pass-123","new_password":"x","csrf":"wrong"}).status_code == 403
+
+def test_account_export_is_own_data_only(tmp_path):
+    path = tmp_path/"db"
+    with client(path) as c, client(path) as d:
+        assert register(c, "alice").status_code == 303
+        assert register(d, "bobby").status_code == 303
+        with sqlite3.connect(path) as db:
+            ids = {n: db.execute("SELECT id FROM accounts WHERE username=?", (n,)).fetchone()[0] for n in ("alice", "bobby")}
+            db.execute("INSERT INTO matches(owner_id,game_mode,created_at) VALUES(?,?,?)", (ids["alice"], "x01", 1))
+            db.execute("INSERT INTO matches(owner_id,game_mode,created_at) VALUES(?,?,?)", (ids["bobby"], "x01", 2))
+        r = c.get(P+"/api/account/export")
+        assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+        data = r.json()
+        assert data["account"]["username"] == "alice" and "password_hash" not in r.text
+        assert [m["owner_id"] for m in data["matches"]] == [ids["alice"]]
+    with client(tmp_path/"anon") as anon:
+        assert anon.get(P+"/api/account/export").status_code == 401
+
 def test_standalone(tmp_path):
     with client(tmp_path/"db",prefix="",secure=False) as c:
         assert c.get("/").status_code == 200
