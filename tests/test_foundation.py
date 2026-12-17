@@ -95,6 +95,24 @@ def test_throttle(tmp_path):
             assert login(c,password="bad").status_code == 401
         assert login(c,password="bad").status_code == 429
 
+def test_stranger_cannot_lock_out_owner(tmp_path):
+    path = tmp_path/"db"
+    with client(path) as c:
+        assert register(c).status_code == 303
+    app = create_app(path, P, True)
+    with TestClient(app, base_url="https://testserver", follow_redirects=False, client=("203.0.113.9", 1)) as attacker:
+        for _ in range(8):
+            assert login(attacker, password="bad").status_code == 401
+        assert login(attacker, password="bad").status_code == 429
+    with TestClient(app, base_url="https://testserver", follow_redirects=False, client=("198.51.100.4", 1)) as owner:
+        assert login(owner).status_code == 303
+
+def test_hsts_only_when_secure(tmp_path):
+    with client(tmp_path/"a") as c:
+        assert "max-age=" in c.get(P+"/").headers["strict-transport-security"]
+    with client(tmp_path/"b", prefix="", secure=False) as c:
+        assert "strict-transport-security" not in c.get("/").headers
+
 def test_standalone(tmp_path):
     with client(tmp_path/"db",prefix="",secure=False) as c:
         assert c.get("/").status_code == 200

@@ -219,7 +219,10 @@ def create_app(db_path=None, base_path=None, secure=None):
     def throttle(request, username, action):
         now = int(time.time())
         ip = request.client.host if request.client else "unknown"
-        keys = [(action + ":ip:" + ip, 50), (action + ":user:" + username.lower(), 8)]
+        # Per-username limits are scoped to the caller's address so strangers cannot lock the owner out;
+        # a much higher account-wide cap still stops a distributed guessing run.
+        keys = [(action + ":ip:" + ip, 50), (action + ":user:" + username.lower() + ":" + ip, 8),
+                (action + ":user:" + username.lower(), 200)]
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
             c.execute("DELETE FROM auth_limits WHERE window_start<=?", (now - 600,))
@@ -493,6 +496,8 @@ def create_app(db_path=None, base_path=None, secure=None):
             response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
+        if secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         path = request.url.path
         asset = path[len(prefix):] if prefix and path.startswith(prefix+"/") else path if not prefix else ""
