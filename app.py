@@ -1,5 +1,7 @@
 """PrettyDarts v0.1.0 foundation."""
+import csv
 import hashlib
+import io
 import json
 import hmac
 import os
@@ -15,6 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
+from typing import Literal
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -25,7 +28,7 @@ from live import MIGRATION, install as install_live
 import linked
 import seasons
 import competitions
-from history import MIGRATION as HISTORY_MIGRATION, install as install_history
+from history import MIGRATION as HISTORY_MIGRATION, install as install_history, safe_cell
 from analytics import install as install_analytics
 from practice import MIGRATION as PRACTICE_MIGRATION, install as install_practice
 from modes import install as install_modes
@@ -371,7 +374,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         if not a:
             return redirect("/login")
         selected = lambda value: "selected" if a["scoring_mode"] == value else ""
-        return page("Settings", f'<form method="post" action="{url("/settings")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Display name<input name="display_name" maxlength="50" value="{escape(a["display_name"], quote=True)}" required></label><label>Timezone<input name="timezone" value="{escape(a["timezone"], quote=True)}" required></label><label>Scoring preference<select name="scoring_mode"><option value="dart" {selected("dart")}>Individual darts</option><option value="total" {selected("total")}>Visit total</option></select></label><button>Save</button></form><p>Profiles are private by default. Manage sharing and leaderboard participation in More.</p><h2>Change password</h2><form method="post" action="{url("/settings/password")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Current password<input type="password" name="current_password" maxlength="128" autocomplete="current-password" required></label><label>New password<input type="password" name="new_password" maxlength="128" autocomplete="new-password" required></label><button>Change password</button></form><h2>Your data</h2><p><a class="btn-link" href="{url("/api/account/export")}" download>Download everything (JSON)</a></p>', a)
+        return page("Settings", f'<form method="post" action="{url("/settings")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Display name<input name="display_name" maxlength="50" value="{escape(a["display_name"], quote=True)}" required></label><label>Timezone<input name="timezone" value="{escape(a["timezone"], quote=True)}" required></label><label>Scoring preference<select name="scoring_mode"><option value="dart" {selected("dart")}>Individual darts</option><option value="total" {selected("total")}>Visit total</option></select></label><button>Save</button></form><p>Profiles are private by default. Manage sharing and leaderboard participation in More.</p><h2>Change password</h2><form method="post" action="{url("/settings/password")}"><input type="hidden" name="csrf" value="{a["csrf"]}"><label>Current password<input type="password" name="current_password" maxlength="128" autocomplete="current-password" required></label><label>New password<input type="password" name="new_password" maxlength="128" autocomplete="new-password" required></label><button>Change password</button></form><h2>Your data</h2><p><a class="btn-link" href="{url("/api/account/export")}" download>Download everything (JSON)</a> · <a class="btn-link" href="{url("/api/account/export?format=csv")}" download>List of games (CSV)</a></p>', a)
 
     @site.post("/settings")
     def save_settings(request: Request, display_name: str = Form(...), timezone: str = Form(...),
@@ -410,7 +413,7 @@ def create_app(db_path=None, base_path=None, secure=None):
         return redirect("/settings")
 
     @site.get("/api/account/export")
-    def account_export(request: Request):
+    def account_export(request: Request, format: Literal["json", "csv"] = "json"):
         a = require(request)
         with db() as c:
             c.execute("BEGIN")
@@ -422,6 +425,18 @@ def create_app(db_path=None, base_path=None, secure=None):
                     "corrections": rows("SELECT x.* FROM corrections x JOIN matches m ON m.id=x.match_id WHERE m.owner_id=? ORDER BY x.id"),
                     "practice_attempts": rows("SELECT * FROM practice_attempts WHERE owner_id=? ORDER BY id"),
                     "practice_events": rows("SELECT e.* FROM practice_events e JOIN practice_attempts p ON p.id=e.attempt_id WHERE p.owner_id=? ORDER BY e.id")}
+        if format == "csv":
+            # One simple list of everything played: a quick look in a spreadsheet, not a full backup (use JSON for that).
+            buf = io.StringIO(newline="")
+            w = csv.writer(buf)
+            w.writerow(["kind", "id", "game_or_drill", "status", "dart_type", "source", "played_at_utc", "created_at_utc"])
+            iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) if t else ""
+            for m in data["matches"]:
+                w.writerow([safe_cell(x) for x in ("match", m["id"], m["game_mode"], m["status"], m["dart_type"], m["source"], iso(m["played_at"] or m["created_at"]), iso(m["created_at"]))])
+            for p in data["practice_attempts"]:
+                w.writerow([safe_cell(x) for x in ("practice", p["id"], p["drill"], p["status"], p["dart_type"], "", iso(p["completed_at"] or p["created_at"]), iso(p["created_at"]))])
+            return Response(buf.getvalue(), media_type="text/csv",
+                            headers={"Content-Disposition": 'attachment; filename="prettydarts-export.csv"'})
         return Response(json.dumps(data, separators=(",", ":")), media_type="application/json",
                         headers={"Content-Disposition": 'attachment; filename="prettydarts-export.json"'})
 

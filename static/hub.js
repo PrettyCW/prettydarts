@@ -79,10 +79,10 @@ function drawPractice(out,d){
 }
 function modeReport(d){
  const c=period==="career"?d.lifetime:d.current,clock=d.game==="clock";
- const metrics=[["Sessions","matches"],...(d.game==="count_up"?[["3-dart average","average"],["Best score","best_score"],["Points","points"]]:d.game==="clock"?[["Target hit %","target_pct"],["Fewest darts","best_clock_darts"]]:[["Marks per dart","marks_per_dart"],["Raw marks per dart","raw_marks_per_dart"],["Marks / 3 darts","marks_per_round"],["Raw marks / 3 darts","raw_marks_per_round"],["Points","points"]]),["Darts","darts"],["Turns","visits"],["Exact individual darts","exact_darts"],["Competitive wins","wins"],["Win %","win_pct"],["Draws","draws"],["Losses","losses"]];
+ const metrics=[["Sessions","matches"],...(d.game==="count_up"?[["3-dart average","average"],["Best score","best_score"],["Points","points"]]:d.game==="clock"?[["Target hit %","target_pct"],["Fewest darts","best_clock_darts"]]:[["Marks per dart","marks_per_dart"],["Raw marks per dart","raw_marks_per_dart"],["Marks / 3 darts","marks_per_round"],["Raw marks / 3 darts","raw_marks_per_round"],[d.game==="cutthroat"?"Points (lower wins)":"Points","points"]]),["Darts","darts"],["Turns","visits"],["Exact individual darts","exact_darts"],["Competitive wins","wins"],["Win %","win_pct"],["Draws","draws"],["Losses","losses"]];
  const cols=["current","previous","lifetime"];
  const table='<div class="table-scroll"><table><thead><tr><th>Metric</th><th>Recent</th><th>Previous</th><th>Career</th></tr></thead><tbody>'+metrics.map(([name,k])=>'<tr><td>'+esc(name)+'</td>'+cols.map(x=>'<td>'+fmt(d[x]?.[k])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
- return {top:panel(label(categories,d.game),tiles(clock?[["Games",c.matches],["Target hit %",c.target_pct],["Fewest darts",c.best_clock_darts],["Win %",c.win_pct]]:[["Games",c.matches],["Marks per dart",c.marks_per_dart],["Marks / 3 darts",c.marks_per_round],["Points",c.points],["Win %",c.win_pct]])),
+ return {top:panel(label(categories,d.game),tiles(clock?[["Games",c.matches],["Target hit %",c.target_pct],["Fewest darts",c.best_clock_darts],["Win %",c.win_pct]]:[["Games",c.matches],["Marks per dart",c.marks_per_dart],["Marks / 3 darts",c.marks_per_round],[d.game==="cutthroat"?"Points (lower wins)":"Points",c.points],["Win %",c.win_pct]])),
    trend:panel(clock?"Target hit % by game":"Marks / 3 darts by game",d.trend.length?'<div id="mode-trend" class="analytics-chart"></div>':'<p class="muted">No finished games yet.</p>'),
    extra:more(table)};
 }

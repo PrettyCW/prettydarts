@@ -144,6 +144,9 @@ def test_account_export_is_own_data_only(tmp_path):
         data = r.json()
         assert data["account"]["username"] == "alice" and "password_hash" not in r.text
         assert [m["owner_id"] for m in data["matches"]] == [ids["alice"]]
+        csv_text = c.get(P+"/api/account/export?format=csv").text
+        assert csv_text.splitlines()[0].startswith("kind,id,game_or_drill") and "match,1,x01" in csv_text
+        assert len(csv_text.strip().splitlines()) == 2
     with client(tmp_path/"anon") as anon:
         assert anon.get(P+"/api/account/export").status_code == 401
 
