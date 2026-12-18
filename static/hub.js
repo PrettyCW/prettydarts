@@ -31,7 +31,7 @@ const rows=items=>items.length?items.map(m=>window.PrettyRow(m,date,k=>label(equ
 function save(){try{localStorage.setItem("prettydarts-stats-"+account,JSON.stringify({period,dartType}))}catch(_){}}
 async function get(path,params={}){const r=await fetch(base+path+"?"+new URLSearchParams(params));const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Request rejected");return d}
 function compare(title,values,report,compact=false){const cols=["current","previous","lifetime"];const metrics=values.filter(([_,k])=>cols.some(c=>report[c]?.[k]!=null));const heading=compact?"Practice period comparison":"Period comparison";return (compact?"":panel(title,tiles(metrics.slice(0,4).map(([name,k])=>[name,(period==="career"?report.lifetime:report.current)[k]])))+'<details class="advanced"><summary>'+heading+'</summary><div class="table-scroll"><table><thead><tr><th>Metric</th><th>Recent window</th><th>Previous window</th><th>Career</th></tr></thead><tbody>'+metrics.map(([name,k])=>'<tr><td>'+esc(name)+'</td>'+cols.map(c=>'<td>'+fmt(report[c]?.[k])+'</td>').join("")+'</tr>').join("")+'</tbody></table></div></details>')}
-const practiceMetrics={average:"3-dart average",target_pct:"Target hit %",success_pct:"Successful checkout attempts %",mean_score:"Average Bob’s score",darts_per_session:"Darts per completed session"};
+const practiceMetrics={average:"3-dart average",target_pct:"Target hit %",success_pct:"Checkout success %",mean_score:"Average Bob’s score",darts_per_session:"Darts per completed session"};
 const configLabel=c=>c==null?"No configuration":Object.entries(c).map(([k,v])=>k.replaceAll("_"," ")+": "+(Array.isArray(v)?v.join(", "):v)).join(" · ")||"Standard";
 
 let goalContext=null;

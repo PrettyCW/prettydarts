@@ -506,7 +506,7 @@ def improvement_report(current, previous, unit):
     rows=[]
     specs=(
         ("average","3-dart average","known_darts","known darts","points","higher"),
-        ("checkout_pct","Declared checkout success","checkout_attempts","declared attempts","pp","higher"),
+        ("checkout_pct","Checkout % (declared attempts)","checkout_attempts","declared attempts","pp","higher"),
         ("checkout_visit_pct","Checkout visit success","checkout_eligible_visits","eligible visits","pp","higher"),
         ("bust_rate","Bust rate","visits","visits","pp","lower"),
         ("darts_per_win","Darts per winning leg","winning_legs","complete-count wins","darts","lower"),
@@ -543,12 +543,12 @@ def practice_insights(current,previous):
                          previous=prior,sample=n,previous_sample=prior_n,reason=reason))
     a,b=current["average"],previous["average"]
     if a is not None:
-        add("Scoring","P02","average","Three-dart average",a,b,current["known_darts"],previous["known_darts"],
+        add("Scoring","P02","average","3-dart average",a,b,current["known_darts"],previous["known_darts"],
             "Scoring declined against your preceding window." if b is not None and a<b else
             "Use a repeatable scoring drill to measure your own baseline and progression.")
     a,b=current["checkout_pct"],previous["checkout_pct"]
     if a is not None:
-        add("Finishing","P14","checkout_pct","Declared checkout success %",a,b,current["checkout_attempts"],previous["checkout_attempts"],
+        add("Finishing","P14","checkout_pct","Checkout % (declared attempts)",a,b,current["checkout_attempts"],previous["checkout_attempts"],
             "Some declared finishing attempts were unsuccessful." if a<100 else
             "Use randomized legal starts to measure finishing across different remainders.")
     elif current["checkout_eligible_visits"]:

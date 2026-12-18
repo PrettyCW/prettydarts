@@ -386,7 +386,7 @@ def test_dartboard_and_equipment_mobile(tmp_path, engine):
             page.get_by_role("button", name="Equipment", exact=True).tap()
             expect(page.get_by_role("heading", name="Equipment comparison")).to_be_visible()
             expect(page.get_by_role("row", name="3-dart average 60 · 2 known darts 120 · 1 known dart", exact=True)).to_be_visible()
-            expect(page.get_by_role("row", name="Checkout % (declared) 50% · 2 attempts 100% · 1 attempt")).to_be_visible()
+            expect(page.get_by_role("row", name="Checkout % (declared attempts) 50% · 2 attempts 100% · 1 attempt")).to_be_visible()
             no_overflow(page)
             assert len(requests) == count
             assert not errors, errors
