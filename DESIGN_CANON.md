@@ -169,3 +169,10 @@ Common actions stay visible, detailed filters/tables remain expandable. Equipmen
 
 ### v0.3 final release readiness
 Public production traffic and readiness must remain unavailable until the newly started supervisor has verified a fresh off-volume backup; separate liveness probe permits startup orchestration. Daily backup degradation after startup remains visible without interrupting scoring. Ignore stale navigation responses. Validate schema-6 snapshot upgrade on disposable copy and retain the original snapshot; rollback across incompatible schema requires compatible restoration and explicit handling of post-backup writes. No production changes without verified acceptance and explicit Prod Honk.
+
+## Dec 2026 — Account, board and data-safety rules (owner decisions)
+- **One dartboard.** `static/board.js` is the only board graphic. It is the dart-input pad and every heatmap, with the original ring sizes (doubles 122–140, triples 70–88, outer single 88–122, inner single 30–70, outer bull 30, bull 14 in a 320 viewBox). Ring sizes do not change without owner approval. A single recorded by side (`SI`/`SO`) still scores as that single.
+- **Account data.** Settings offers change-password (current password required, other sessions signed out) and a whole-account JSON export of the owner's own matches, visits, corrections and practice records. Per-match JSON/CSV export remains. Exports never include password hashes or other accounts' data.
+- **No account deletion.** Deleting an account is intentionally not offered. This is a decision, not a gap.
+- **Start-up never deletes data.** No migration or start-up step may remove play history. The one-time 2026-12-16 production history clear was owner-approved, ran once, and its code has been removed. Any future data removal needs explicit owner approval for that specific action.
+- **Sign-in limits.** Failed-login limits per username are scoped to the caller's address, plus a higher account-wide cap, so a stranger cannot lock an owner out. Behind Railway's proxy, `FORWARDED_ALLOW_IPS` must be set so limits see the real client address. HSTS is sent whenever secure cookies are on.

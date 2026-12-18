@@ -222,3 +222,12 @@ Audit of current source and previous exact-commit build results confirms scoring
 
 ### Honk 9 — Final acceptance verification
 Exact gameplay commit b58f6054b1b03597199ba7d15f10ace8970ad89b; disposable deployment 708c55c3-4004-45fc-beb2-b345bd591ecd SUCCESS; build snapshot 380927e6-cc5c-45f2-bf66-2775ef8dea83 independently queried: 211 backend and 18 browser tests passed, existing Starlette deprecation warning only. Runtime logs independently confirm mounted SQLite persistence across redeployment, isolated backup/restore and integrity, account-owned match proof, HTTP health, prefixed assets and auth redirect. Final disposable acceptance CLOSED for this exact gameplay candidate. This documentation-only record does not change the candidate. Production remains unauthorized pending explicit Prod Honk and fresh independently verified pre-migration backup. Competition policies remain gated. No additional deployment required for this evidence record.
+
+## Dec 2026 — Audit follow-up and hardening
+Audit of `v0.3-advanced-analytics-competition` (engine oracle: 27,117 comparisons, 0 mismatches; backend gate 226 passed; browser tests not run in the audit sandbox).
+
+Done: per-username throttle scoped to caller address plus account-wide cap; HSTS when secure; change-password; whole-account JSON export; README updated; `FORWARDED_ALLOW_IPS=*` set on production; one-time history clear code removed (it had run once on 2026-12-16, removing 7 matches and 3 practice attempts, keeping 1 account); `main` fast-forwarded to `v0.3`. Production pinned to the commit that removed the history clear (3325930).
+
+Decided: no account deletion.
+
+Open: run the container as a non-root user and move `qa_runtime.py` out of the production image (test on a disposable Railway service first; `/data` volume ownership is the risk); check Stats screens for duplicate metric names/formats; browser-test the new Settings forms.
