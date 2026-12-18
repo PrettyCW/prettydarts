@@ -63,29 +63,6 @@ SCHEMA = (
 )
 
 
-# One-time, owner-approved (2026-12-15) clearing of play history so every single has a
-# recorded side. Accounts, sessions, friends, blocks, reports and competition/season
-# setup stay. application_id marks the database as done, so it never runs twice.
-HISTORY_RESET = 1
-HISTORY_RESET_TABLES = (
-    "competition_results", "competition_standings", "competition_runs",
-    "rating_settlements", "season_standings", "rating_runs", "season_candidates",
-    "linked_events", "linked_matches", "corrections", "match_actions", "visits", "matches",
-    "practice_actions", "practice_events", "practice_attempts",
-)
-
-
-def reset_history_once(c):
-    if c.execute("PRAGMA application_id").fetchone()[0] >= HISTORY_RESET:
-        return
-    c.execute("UPDATE competition_fixtures SET match_id=NULL WHERE match_id IS NOT NULL")
-    removed = {t: c.execute(f"DELETE FROM {t}").rowcount for t in HISTORY_RESET_TABLES}
-    c.execute(f"PRAGMA application_id={HISTORY_RESET}")
-    accounts = c.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
-    print(f"HISTORY_RESET: kept {accounts} accounts; removed "
-          f"{removed['matches']} matches, {removed['practice_attempts']} practice attempts", flush=True)
-
-
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -176,8 +153,6 @@ def create_app(db_path=None, base_path=None, secure=None):
                 c.execute("PRAGMA user_version=10")
             elif version != 10:
                 raise RuntimeError("Unsupported database schema")
-            if os.getenv("RAILWAY_PROJECT_ID") == "bc82c2d8-7a88-48c9-9c77-e7f22a6b8c13":
-                reset_history_once(c)
         yield
 
     root = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
