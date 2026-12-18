@@ -159,6 +159,8 @@ class ModeTotals:
             average=ratio(self.points,self.darts,3) if g=="count_up" else None,best_score=self.best_score,
             marks_per_round=ratio(self.effective,self.darts,3) if g in ("cricket","cutthroat") else None,
             raw_marks_per_round=ratio(self.raw,self.darts,3) if g in ("cricket","cutthroat") else None,
+            marks_per_dart=ratio(self.effective,self.darts,1) if g in ("cricket","cutthroat") else None,
+            raw_marks_per_dart=ratio(self.raw,self.darts,1) if g in ("cricket","cutthroat") else None,
             points=self.points if g!="clock" else None,penalties_given=self.penalties if g=="cutthroat" else None,
             target_pct=ratio(self.hits,self.darts,100) if g=="clock" else None,best_clock_darts=self.best_clock)
 

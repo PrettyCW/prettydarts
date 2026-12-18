@@ -37,6 +37,9 @@ def test_cricket_finish(g):
     assert s["done"] and s["winners"]==[0]
     assert s["players"][0]["darts"]==8
     assert aggregate([s])["marks_per_round"]==8.25
+    assert aggregate([s])["marks_per_dart"]==2.75
+    assert aggregate([s])["raw_marks_per_dart"]==2.75
+    assert aggregate([s])["marks_per_dart"]*3==aggregate([s])["marks_per_round"]
     with pytest.raises(RuleError):play(s,["MISS"]*3)
 
 def test_closed_but_behind_must_keep_playing():
